@@ -1,4 +1,5 @@
 'use strict';
+const vm = require('vm');
 // テスト用の簡易 n8n 実行シミュレータ。
 // workflows/*.json をそのまま読み、Code ノードの jsCode を実行する。
 // Google Sheets はメモリ上のシート、HTTP はモック関数で置き換える。
@@ -95,8 +96,13 @@ async function execNode(node, input, outputs, env) {
       if (!outputs[n]) throw new Error(`Referenced node is unexecuted: ${n}`);
       return { all: () => outputs[n].map((j) => ({ json: j })), first: () => ({ json: outputs[n][0] }) };
     };
-    const fn = new Function('$input', '$', `return (async () => {\n${node.parameters.jsCode}\n})();`);
-    const res = await fn($input, $);
+    // n8n タスクランナーと同じく、限られたグローバルだけを持つ vm コンテキストで実行する
+    // （URL / URLSearchParams / process / require などは存在しない）
+    const context = vm.createContext({
+      Buffer, setTimeout, setInterval, setImmediate, clearTimeout, clearInterval, clearImmediate, btoa, atob,
+      TextDecoder, TextEncoder, console, $input, $,
+    });
+    const res = await vm.runInContext(`(async () => {\n${node.parameters.jsCode}\n})()`, context, { timeout: 60000 });
     if (!Array.isArray(res)) throw new Error(`${node.name}: Code ノードが配列を返さない`);
     return res.map((r) => JSON.parse(JSON.stringify(r.json))); // n8n はデータを JSON として扱う
   }

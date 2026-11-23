@@ -322,3 +322,24 @@ test('検証: 複数箇所の引用は " / " 区切りで、すべてが本文�
   assert.equal(L.quoteInSource('決済額の20%を還元する / 上限は5,000ポイント', src), false);
   assert.ok(L.numberInQuote(1000, '決済額の20%を還元する / 付与上限は1,000ポイント'));
 });
+
+test('URL: グローバル URL を使わずに解析・相対解決・正規化できる', () => {
+  assert.equal(L.isHttpUrl('https://example.co.jp/a?b=1#c'), true);
+  assert.equal(L.isHttpUrl('ftp://example.com'), false);
+  assert.equal(L.isHttpUrl('javascript:alert(1)'), false);
+  assert.equal(L.isHttpUrl('https://'), false);
+  assert.equal(L.originOf('HTTPS://Example.COM:443/x'), 'https://example.com');
+  assert.equal(L.originOf('http://127.0.0.1:8080/x'), 'http://127.0.0.1:8080');
+  assert.equal(L.pathWithQuery('https://a.example.com'), '/');
+  assert.equal(L.pathWithQuery('https://a.example.com/p/q?x=1#h'), '/p/q?x=1');
+  assert.equal(L.resolveUrl('/c/d', 'https://a.example.com/x/y.html'), 'https://a.example.com/c/d');
+  assert.equal(L.resolveUrl('z.html', 'https://a.example.com/x/y.html'), 'https://a.example.com/x/z.html');
+  assert.equal(L.resolveUrl('../z.html?q=1', 'https://a.example.com/x/y/w.html'), 'https://a.example.com/x/z.html?q=1');
+  assert.equal(L.resolveUrl('//cdn.example.com/a', 'https://a.example.com/'), 'https://cdn.example.com/a');
+  assert.equal(L.resolveUrl('mailto:x@example.com', 'https://a.example.com/'), '');
+  assert.equal(L.registrableDomain('https://www.apay.example.co.jp/c'), 'example.co.jp');
+  assert.equal(L.sameSite('https://news.example.com/a', 'https://www.example.com/b'), true);
+  assert.equal(L.sameSite('http://127.0.0.1/a', 'http://localhost/b'), false);
+  const links = L.extractLinks('<a href="/a">A</a><a href="mailto:x@y">m</a><a href="https://o.example.com/">O</a>', 'https://m.example.com/news/1.html');
+  assert.deepEqual(links.map((l) => l.url), ['https://m.example.com/a', 'https://o.example.com/']);
+});

@@ -224,6 +224,7 @@ function verifyAgainstOfficial(d, officialText) {
   }
   if (checked === 0) return { status: 'unverified', checked, matched, detail: ['照合できる事実がない'] };
   const status = matched === checked ? 'verified' : matched > 0 ? 'partial' : 'unverified';
+  detail.unshift(`公式ページで${matched}/${checked}項目が一致`);
   return { status, checked, matched, detail };
 }
 

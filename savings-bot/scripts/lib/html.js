@@ -1,7 +1,7 @@
 'use strict';
 // HTML → テキスト変換とリンク抽出（正規表現ベース。外部ライブラリ不要）
 
-const { isHttpUrl } = require('./url');
+const { isHttpUrl, resolveUrl } = require('./url');
 
 const NAMED_ENTITIES = {
   amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', yen: '¥', copy: '©', reg: '®',
@@ -55,7 +55,7 @@ function extractLinks(html, baseUrl, limit) {
   let m;
   while ((m = re.exec(html)) !== null) {
     let href = decodeEntities(m[1].trim());
-    try { href = new URL(href, baseUrl).toString(); } catch (e) { continue; }
+    href = resolveUrl(href, baseUrl);
     if (!isHttpUrl(href) || seen.has(href)) continue;
     seen.add(href);
     const text = decodeEntities(m[2].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim().slice(0, 80);
