@@ -1,0 +1,22 @@
+'use strict';
+// ライブラリの公開窓口（n8n Code ノードには build-workflows.js がこのファイルを起点にバンドルして埋め込む）
+module.exports = Object.assign({},
+  require('./util'),
+  require('./url'),
+  require('./html'),
+  require('./feed'),
+  require('./robots'),
+  require('./dedup'),
+  require('./classify'),
+  require('./xtext'),
+  require('./settings'),
+  require('./validate'),
+  require('./scoring'),
+  require('./post'),
+  require('./approval'),
+  require('./sheets'),
+  require('./cost'),
+  require('./openai'),
+  require('./http'),
+  require('./openai_parse'),
+);
