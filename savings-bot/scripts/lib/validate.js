@@ -35,10 +35,18 @@ function numbersIn(text) {
   return out;
 }
 
+// 根拠は複数箇所の引用を " / " で区切って書ける。すべての断片が本文に存在する必要がある
+function splitQuotes(quote) {
+  return String(quote || '').split(/\s+\/\s+|\s*[｜…]\s*/).map((x) => x.trim()).filter(Boolean);
+}
+
 function quoteInSource(quote, normSource) {
-  const q = normalizeForMatch(quote);
-  if (q.length < 4) return false;
-  return normSource.includes(q);
+  const parts = splitQuotes(quote);
+  if (parts.length === 0) return false;
+  return parts.every((part) => {
+    const q = normalizeForMatch(part);
+    return q.length >= 4 && normSource.includes(q);
+  });
 }
 
 function numberInQuote(n, quote) {
@@ -220,6 +228,6 @@ function verifyAgainstOfficial(d, officialText) {
 }
 
 module.exports = {
-  validateExtraction, verifyAgainstOfficial, numbersIn, quoteInSource, numberInQuote, dateMatchesQuote,
+  validateExtraction, verifyAgainstOfficial, splitQuotes, numbersIn, quoteInSource, numberInQuote, dateMatchesQuote,
   GENRE_ENUM, REWARD_KINDS, SPEND_TYPES, STEP_TYPES, AUDIENCES,
 };

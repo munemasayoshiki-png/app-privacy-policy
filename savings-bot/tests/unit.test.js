@@ -315,3 +315,10 @@ test('シート: 列外のキーを捨て、配列は JSON 文字列にする', 
   assert.deepEqual(Object.keys(p), ['item_id', 'status']);
   assert.throws(() => L.toRow('nope', {}));
 });
+
+test('検証: 複数箇所の引用は " / " 区切りで、すべてが本文に必要', () => {
+  const src = L.normalizeForMatch('決済額の20%を還元する。付与上限は1,000ポイント。');
+  assert.equal(L.quoteInSource('決済額の20%を還元する / 付与上限は1,000ポイント', src), true);
+  assert.equal(L.quoteInSource('決済額の20%を還元する / 上限は5,000ポイント', src), false);
+  assert.ok(L.numberInQuote(1000, '決済額の20%を還元する / 付与上限は1,000ポイント'));
+});

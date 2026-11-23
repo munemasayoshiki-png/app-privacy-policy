@@ -49,14 +49,14 @@ function buildPost(p) {
   const limit = settings.post_max_weighted || 280;
   const allowedNumbers = [];
   (data.rewards || []).forEach((r) => allowedNumbers.push(r.amount_yen, r.rate_percent, r.cap_yen));
-  allowedNumbers.push(ev.net_savings_yen, ev.est_minutes);
+  allowedNumbers.push(ev.net_savings_yen, ev.est_minutes, ev.implied_spend_yen);
   const hookCheck = validateHook(data.post_hook, allowedNumbers);
   const hook = hookCheck.ok ? data.post_hook.trim() : '';
 
   const name = data.provider && data.campaign_name && !data.campaign_name.includes(data.provider)
     ? `${data.provider}「${data.campaign_name}」` : (data.campaign_name || '');
   const savingsLabel = ev.net_savings_yen > 0
-    ? `${ev.max_label || ''}${yenApprox(ev.net_savings_yen)}` : '0円以下（条件次第）';
+    ? `${ev.max_label || ''}${yenApprox(ev.net_savings_yen)}${isNum(ev.implied_spend_yen) ? `（${ev.implied_spend_yen.toLocaleString('en-US')}円利用時）` : ''}` : '0円以下（条件次第）';
   const audience = data.audience_note || AUDIENCE_LABEL[data.audience] || '要確認';
   const conds = (data.key_conditions || []).slice(0, 3);
   const endLabel = data.end_date ? `${mdLabel(data.end_date)}まで` : '終了日は公式で確認';

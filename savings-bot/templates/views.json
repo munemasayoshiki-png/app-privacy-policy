@@ -1,0 +1,38 @@
+{
+  "review_queue": {
+    "header": [
+      "item_id",
+      "status",
+      "rank",
+      "score",
+      "campaign_name",
+      "net_savings_yen",
+      "est_minutes",
+      "end_date",
+      "post_text",
+      "post_length",
+      "review_note",
+      "official_url",
+      "approved_by"
+    ],
+    "formula": "=IFERROR(SORT(FILTER({items!A2:A,items!B2:B,items!C2:C,items!D2:D,items!G2:G,items!I2:I,items!J2:J,items!L2:L,items!N2:N,items!O2:O,items!P2:P,items!AA2:AA,items!R2:R}, (items!B2:B=\"承認待ち\")+(items!B2:B=\"要確認\")), 4, FALSE), \"承認待ち・要確認はありません\")"
+  },
+  "post_queue": {
+    "header": [
+      "item_id",
+      "status",
+      "rank",
+      "score",
+      "campaign_name",
+      "net_savings_yen",
+      "est_minutes",
+      "end_date",
+      "post_text",
+      "post_length",
+      "review_note",
+      "official_url",
+      "approved_by"
+    ],
+    "formula": "=IFERROR(FILTER({items!A2:A,items!B2:B,items!C2:C,items!D2:D,items!G2:G,items!I2:I,items!J2:J,items!L2:L,items!N2:N,items!O2:O,items!P2:P,items!AA2:AA,items!R2:R}, items!B2:B=\"承認済み\"), \"承認済み（投稿待ち）はありません\")"
+  }
+}

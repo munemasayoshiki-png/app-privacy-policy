@@ -6,6 +6,7 @@
   "license": "UNLICENSED",
   "scripts": {
     "build": "node scripts/build-prompts.js && node scripts/build-workflows.js && node scripts/build-templates.js",
+    "build:xlsx": "python3 scripts/build_xlsx.py",
     "test": "node --test tests/*.test.js",
     "check:sources": "node scripts/check-sources.js",
     "validate": "node scripts/validate-workflows.js"

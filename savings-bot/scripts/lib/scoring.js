@@ -204,6 +204,7 @@ function evaluate(d, ctx) {
     net_savings_yen: Math.round(net), reward_value_yen: Math.round(rewardValue),
     est_minutes: minutes, yen_per_hour: Math.round(yph), spend_type: spendType,
     max_label: known.some((v) => v.implied_spend_yen) ? '最大' : '',
+    implied_spend_yen: impliedSpend > 0 ? Math.round(impliedSpend) : null,
   });
   return result;
 }

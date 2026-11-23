@@ -101,7 +101,7 @@ function aiGood(base) {
     start_date: null, start_date_evidence: null,
     end_date: ymd(10, base), end_date_evidence: `期間は${Number(ymd(10, base).slice(5, 7))}月${Number(ymd(10, base).slice(8, 10))}日まで`,
     rewards: [{ kind: 'points', amount_yen: null, rate_percent: 20, cap_yen: 1000, point_program: 'Aポイント', points_limited_time: true, lottery_winners: null,
-      evidence: '決済額の20%をAポイントで還元するキャンペーンを実施する' }],
+      evidence: '決済額の20%をAポイントで還元するキャンペーンを実施する / 付与上限は期間中1,000ポイント' }],
     required_spend_yen: null, required_spend_evidence: null, spend_type: 'everyday',
     recurring_cost_monthly_yen: null, recurring_months_min: null, recurring_evidence: null, auto_renewal: false,
     fees_yen: null, fees_evidence: null,
