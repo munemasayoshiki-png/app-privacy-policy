@@ -7,7 +7,7 @@ const L = require('../scripts/lib');
 const S = L.DEFAULT_SETTINGS;
 const ctx = { today: '2026-11-23', nowIso: '2026-11-23T07:10:00+09:00', settings: S };
 const POST = '【お得度A】テスト\n実質節約：約1,000円\nhttps://example.com/c';
-const row = (over) => Object.assign({ item_id: 'i1', status: '承認待ち', post_text: POST, end_date: '2026-12-31', campaign_key: '', approved_by: '', approved_text_hash: '' }, over);
+const row = (over) => Object.assign({ item_id: 'i1', status: '承認待ち', post_text: POST, post_length: L.weightedLength(POST), end_date: '2026-12-31', campaign_key: '', approved_by: '', approved_text_hash: '' }, over);
 const find = (res, id) => res.updates.find((u) => u.item_id === id);
 
 test('期限切れ: 終了日を過ぎた未投稿の行は期限切れ', () => {
@@ -97,4 +97,10 @@ test('自動処理は承認済み・投稿済みを設定しない', () => {
 test('不明なステータスは警告', () => {
   const res = L.manageItems([row({ status: 'しょうにん' })], ctx);
   assert.equal(res.warnings.length, 1);
+});
+
+test('文字数: 人間が編集した投稿文の post_length を更新', () => {
+  const res = L.manageItems([row({ post_length: 10 }), row({ item_id: 'same', post_length: L.weightedLength(POST) })], ctx);
+  assert.equal(find(res, 'i1').post_length, L.weightedLength(POST));
+  assert.equal(find(res, 'same'), undefined);
 });

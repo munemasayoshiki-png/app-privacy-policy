@@ -117,7 +117,14 @@ function manageItems(rows, ctx) {
     else seen.set(r.campaign_key, r.item_id);
   }
 
-  // 5) 投稿済みの記録補完
+  // 5) 人間が編集した投稿文の文字数を更新
+  for (const r of valid) {
+    if (![STATUS.PENDING, STATUS.REVIEW, STATUS.APPROVED].includes(r.status) || !r.post_text) continue;
+    const len = weightedLength(r.post_text);
+    if (Number(r.post_length) !== len) upd(r, { post_length: len });
+  }
+
+  // 6) 投稿済みの記録補完
   for (const r of valid) {
     if (r.status === STATUS.POSTED && !r.posted_at) upd(r, { posted_at: nowIso });
   }
