@@ -343,3 +343,28 @@ test('URL: グローバル URL を使わずに解析・相対解決・正規化�
   const links = L.extractLinks('<a href="/a">A</a><a href="mailto:x@y">m</a><a href="https://o.example.com/">O</a>', 'https://m.example.com/news/1.html');
   assert.deepEqual(links.map((l) => l.url), ['https://m.example.com/a', 'https://o.example.com/']);
 });
+
+test('予算: 月の残予算を残り日数で配分し、今日使った分を差し引く', () => {
+  const s = Object.assign({}, S, { monthly_budget_jpy: 300, max_items_per_run: 100 });
+  const per = L.worstCaseItemCostJpy(s);
+  // 11/1（30日残り）: 1日あたり 10円
+  const d1 = L.budgetAllowance([], '2026-11', s, '2026-11-01');
+  assert.equal(d1.max_items, Math.floor(10 / per));
+  // 11/30（最終日）: 残り全額を使える
+  assert.equal(L.budgetAllowance([], '2026-11', s, '2026-11-30').max_items, Math.min(100, Math.floor(300 / per)));
+  // 今日すでに 1日分を使った → 0件
+  const used = [{ month: '2026-11', timestamp: '2026-11-01T09:00:00+09:00', cost_jpy: 10 }];
+  assert.equal(L.budgetAllowance(used, '2026-11', s, '2026-11-01').max_items, 0);
+  // 実績が5件以上あれば実績平均の1.5倍で見積もる
+  const hist = Array.from({ length: 5 }, () => ({ month: '2026-10', cost_jpy: 0.4 }));
+  assert.equal(L.expectedItemCostJpy(hist, s), 0.4 * 1.5);
+  assert.equal(L.daysInMonth('2026-02'), 28);
+});
+
+test('優先度: 節約らしい見出しを先に評価し、セミナー等は後回し', () => {
+  const good = { title: 'ドコモ、dポイント20%還元キャンペーン', description: '', genre: 'telecom', source_trust: 'media' };
+  const seminar = { title: '資産運用を1日で学ぶ無料セミナーを開催', description: '', genre: 'other', source_trust: 'primary_company' };
+  const product = { title: '新製品のタブレットを発売', description: '', genre: 'other', source_trust: 'primary_company' };
+  assert.ok(L.priorityScore(good) > L.priorityScore(product));
+  assert.ok(L.priorityScore(product) > L.priorityScore(seminar) || L.priorityScore(seminar) < L.priorityScore(good));
+});

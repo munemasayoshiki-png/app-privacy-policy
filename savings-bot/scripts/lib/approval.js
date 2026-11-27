@@ -71,6 +71,14 @@ function manageItems(rows, ctx) {
     if (end && end < today) upd(r, { status: STATUS.EXPIRED, review_note: appendNote(r.review_note, `終了日${end}を経過`) });
   }
 
+  // 1b) 未評価のまま backlog_days を過ぎた行（優先度が低く評価されなかったもの）
+  for (const r of valid) {
+    if (r.status !== STATUS.NEW) continue;
+    const fetched = rowDate(r.fetched_at);
+    const age = fetched ? daysBetweenYmd(fetched, today) : null;
+    if (age !== null && age > (s.backlog_days || 7)) upd(r, { status: STATUS.REJECTED, reject_reason: `自動: 未評価のまま${age}日経過（優先度が低くAI評価を見送り）` });
+  }
+
   // 2) エラーの再試行
   for (const r of valid) {
     if (r.status !== STATUS.ERROR) continue;

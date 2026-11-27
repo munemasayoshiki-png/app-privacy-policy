@@ -104,3 +104,13 @@ test('文字数: 人間が編集した投稿文の post_length を更新', () =>
   assert.equal(find(res, 'i1').post_length, L.weightedLength(POST));
   assert.equal(find(res, 'same'), undefined);
 });
+
+test('滞留: 未評価のまま backlog_days を過ぎた行は自動で却下', () => {
+  const res = L.manageItems([
+    row({ item_id: 'old', status: '未評価', fetched_at: '2026-11-10T10:00:00+09:00' }),
+    row({ item_id: 'new', status: '未評価', fetched_at: '2026-11-20T10:00:00+09:00' }),
+  ], ctx);
+  assert.equal(find(res, 'old').status, '却下');
+  assert.match(find(res, 'old').reject_reason, /未評価のまま/);
+  assert.equal(find(res, 'new'), undefined);
+});

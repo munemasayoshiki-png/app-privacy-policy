@@ -77,6 +77,7 @@ npm test            # 自動テスト（外部接続なし）
 npm run build       # prompts / workflows / templates を再生成
 npm run validate    # ワークフロー JSON の構造検証
 npm run check:sources   # 情報源の実取得確認（ネットワークが必要）
+npm run dry-run         # 実際の情報源で収集〜本文抽出を AI なしで試す（費用なし）
 ```
 
 `workflows/*.json` は生成物です。ロジックは `scripts/lib`・`scripts/nodes`、プロンプトは `prompts/` を編集し、

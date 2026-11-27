@@ -4,7 +4,7 @@ openai_max_completion_tokens,6000,1件あたりの最大出力トークン（推
 openai_reasoning_effort,low,gpt-5 系の推論量（minimal/low/medium/high）。空欄で送信しない
 max_items_per_run,10,Workflow B が1回で評価する最大件数
 source_text_max_chars,12000,AI に渡す本文の最大文字数（費用に直結）
-monthly_budget_jpy,1000,AI 費用の月次上限（円）。到達すると Workflow B は AI を呼ばない
+monthly_budget_jpy,1000,AI 費用の月次上限（円）。残予算を残り日数で割った額を1日の上限として配分する
 usd_jpy,155,費用換算用の為替レート
 price_input_per_1m_usd,0.25,入力100万トークンあたりの単価(USD)。OpenAI の最新価格に合わせて更新
 price_output_per_1m_usd,2,出力100万トークンあたりの単価(USD)。OpenAI の最新価格に合わせて更新
@@ -24,4 +24,5 @@ post_disclaimer,※条件は公式で要確認,投稿に入れる注意書き（
 dup_post_window_days,30,同一キャンペーンの再投稿を防ぐ日数
 max_retries,3,エラー時の再評価回数の上限
 max_age_days,21,情報源で指定がない場合の、取り込む記事の最大経過日数
+backlog_days,7,未評価のままこの日数を過ぎた行は自動で却下（優先度が低く AI 評価されなかったもの）
 user_agent,SavingsInfoBot/0.1 (+n8n; respects robots.txt),HTTP 取得時の User-Agent（robots.txt 判定にも使用）

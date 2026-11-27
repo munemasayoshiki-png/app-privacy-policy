@@ -35,6 +35,7 @@ const DEFAULT_SETTINGS = {
   dup_post_window_days: 30,
   max_retries: 3,
   max_age_days: 21,
+  backlog_days: 7,
   user_agent: 'SavingsInfoBot/0.1 (+n8n; respects robots.txt)',
 };
 

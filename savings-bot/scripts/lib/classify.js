@@ -53,4 +53,21 @@ function keywordFilter(text, include, exclude) {
   return hitIn ? { pass: true, reason: `一致: ${hitIn}` } : { pass: false, reason: '対象キーワードなし' };
 }
 
-module.exports = { GENRES, GENRE_RULES, guessGenre, keywordFilter };
+// AI 評価の優先度（安価なキーワード判定）。高いものから先に AI で評価する
+const STRONG_WORDS = ['還元', 'ポイント', 'キャッシュバック', '割引', '値下げ', '無料', '補助', '給付', '助成', '半額', 'クーポン', 'もらえる', 'プレゼント', 'セール', '特典', '0円', '実質'];
+const WEAK_SIGNALS = ['セミナー', '学ぶ', '投資', '資産運用', '新商品', '新製品', '発売', 'ライブ', 'グッズ', 'イベント', '開催', 'コラボ', '受賞', '提携', '調査'];
+const TRUST_BONUS = { official: 1, primary_company: 0, media: 2 };
+
+function priorityScore(item) {
+  const title = normalizeForMatch(item.title || '');
+  const desc = normalizeForMatch(item.description || '');
+  let s = 0;
+  for (const w of STRONG_WORDS) { const n = normalizeForMatch(w); if (title.includes(n)) s += 2; else if (desc.includes(n)) s += 1; }
+  for (const w of WEAK_SIGNALS) if (title.includes(normalizeForMatch(w))) s -= 2;
+  if (/\d+(円|%|ポイント|pt|マイル)/.test(title)) s += 2;
+  if (item.genre && item.genre !== 'other') s += 1;
+  s += TRUST_BONUS[item.source_trust] || 0;
+  return s;
+}
+
+module.exports = { GENRES, GENRE_RULES, guessGenre, keywordFilter, priorityScore };

@@ -19,7 +19,7 @@ const SETTING_DESCRIPTIONS = {
   openai_reasoning_effort: 'gpt-5 系の推論量（minimal/low/medium/high）。空欄で送信しない',
   max_items_per_run: 'Workflow B が1回で評価する最大件数',
   source_text_max_chars: 'AI に渡す本文の最大文字数（費用に直結）',
-  monthly_budget_jpy: 'AI 費用の月次上限（円）。到達すると Workflow B は AI を呼ばない',
+  monthly_budget_jpy: 'AI 費用の月次上限（円）。残予算を残り日数で割った額を1日の上限として配分する',
   usd_jpy: '費用換算用の為替レート',
   price_input_per_1m_usd: '入力100万トークンあたりの単価(USD)。OpenAI の最新価格に合わせて更新',
   price_output_per_1m_usd: '出力100万トークンあたりの単価(USD)。OpenAI の最新価格に合わせて更新',
@@ -39,6 +39,7 @@ const SETTING_DESCRIPTIONS = {
   dup_post_window_days: '同一キャンペーンの再投稿を防ぐ日数',
   max_retries: 'エラー時の再評価回数の上限',
   max_age_days: '情報源で指定がない場合の、取り込む記事の最大経過日数',
+  backlog_days: '未評価のままこの日数を過ぎた行は自動で却下（優先度が低く AI 評価されなかったもの）',
   user_agent: 'HTTP 取得時の User-Agent（robots.txt 判定にも使用）',
 };
 
