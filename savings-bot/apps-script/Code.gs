@@ -2761,6 +2761,8 @@ function onOpen() {
     .addItem('自動実行を開始', 'menuStartAutomation')
     .addItem('自動実行を停止', 'menuStopAutomation')
     .addItem('状態を確認', 'menuStatus')
+    .addItem('診断（うまく動かないとき）', 'menuDiagnose')
+    .addItem('エラーの行を再評価する', 'menuRetryErrors')
     .addSeparator()
     .addItem('（任意）OpenAI APIキーを設定', 'menuSetOpenAiKey')
     .addToUi();
@@ -2972,41 +2974,154 @@ function decodeBody_(res, headers) {
 }
 
 // ---------------- AI ----------------
+// Gemini で試すモデルの順番（モデル名の変更・提供終了に自動で追従する）
+var GEMINI_FALLBACK_MODELS = ['gemini-flash-lite-latest', 'gemini-2.5-flash-lite', 'gemini-flash-latest', 'gemini-2.5-flash', 'gemini-2.0-flash-lite', 'gemini-2.0-flash'];
+
+function geminiModels_(settings) {
+  var props = PropertiesService.getScriptProperties();
+  var list = [props.getProperty('GEMINI_MODEL_OK'), settings.gemini_model].concat(GEMINI_FALLBACK_MODELS);
+  var seen = {};
+  return list.filter(function (m) { if (!m || seen[m]) return false; seen[m] = true; return true; });
+}
+
+function postJson_(url, headers, payload) {
+  try {
+    var res = UrlFetchApp.fetch(url, { method: 'post', contentType: 'application/json', headers: headers,
+      payload: JSON.stringify(payload), muteHttpExceptions: true });
+    return { code: res.getResponseCode(), body: L.safeJsonParse(res.getContentText('UTF-8'), null) };
+  } catch (e) {
+    return { code: 0, body: null, netError: String(e && e.message || e) };
+  }
+}
+
+function errText_(r) {
+  if (r.netError) return '通信エラー: ' + r.netError;
+  var e = r.body && r.body.error;
+  return 'HTTP ' + r.code + ': ' + (e ? (e.message || e.status) : '応答なし');
+}
+
+/** API エラーを分類して日本語の説明を付ける */
+function classifyAiError_(r) {
+  var msg = errText_(r);
+  var low = msg.toLowerCase();
+  if (r.code === 429) return { kind: 'rate', msg: msg };
+  if (/api key not valid|api_key_invalid|permission_denied|unauthenticated|incorrect api key/.test(low) || r.code === 401 || r.code === 403) {
+    return { kind: 'key', msg: 'APIキーが無効か、権限がありません（メニュー「② Gemini APIキーを設定」でキーを貼り直してください）: ' + msg };
+  }
+  if (r.code === 404 || /not found|is not supported|no longer available|deprecated/.test(low)) return { kind: 'model', msg: msg };
+  if (r.code === 400 && /schema|response_schema|responseschema|too many states|nesting|enum|property/.test(low)) return { kind: 'schema', msg: msg };
+  if (r.code === 400 && /location is not supported|user location/.test(low)) return { kind: 'region', msg: 'この地域では Gemini API の無料枠が使えません: ' + msg };
+  if (r.code === 500 || r.code === 503 || r.code === 0) return { kind: 'temporary', msg: msg };
+  return { kind: 'other', msg: msg };
+}
+
 // 戻り値: { json: OpenAI 形式の応答 or { error }, rateLimited }
 function callAi_(openaiRequest, settings, provider) {
   var props = PropertiesService.getScriptProperties();
   var key = props.getProperty(provider === 'openai' ? 'OPENAI_API_KEY' : 'GEMINI_API_KEY');
   if (!key) return { json: { error: { message: (provider === 'openai' ? 'OpenAI' : 'Gemini') + ' APIキーが未設定（メニュー「節約ボット」→ APIキーを設定）' } } };
-  var url, payload, headers;
+
   if (provider === 'openai') {
-    url = 'https://api.openai.com/v1/chat/completions';
-    payload = openaiRequest;
-    headers = { Authorization: 'Bearer ' + key };
-  } else {
-    url = L.geminiEndpoint(settings.gemini_model);
-    payload = L.toGeminiRequest(openaiRequest, settings);
-    headers = { 'x-goog-api-key': key };
-  }
-  for (var attempt = 0; attempt < 2; attempt++) {
-    var res;
-    try {
-      res = UrlFetchApp.fetch(url, { method: 'post', contentType: 'application/json', headers: headers,
-        payload: JSON.stringify(payload), muteHttpExceptions: true });
-    } catch (e) {
-      return { json: { error: { message: '通信エラー: ' + String(e && e.message || e) } } };
+    for (var a = 0; a < 2; a++) {
+      var r = postJson_('https://api.openai.com/v1/chat/completions', { Authorization: 'Bearer ' + key }, openaiRequest);
+      if (r.code >= 200 && r.code < 300) return { json: r.body };
+      var c = classifyAiError_(r);
+      if (c.kind === 'rate') return { rateLimited: true, json: null };
+      if (c.kind === 'temporary' && a === 0) { Utilities.sleep(5000); continue; }
+      return { json: { error: { message: c.msg } } };
     }
-    var code = res.getResponseCode();
-    var body = L.safeJsonParse(res.getContentText('UTF-8'), null);
-    if (code === 429) return { rateLimited: true, json: null };
-    if ((code === 500 || code === 503) && attempt === 0) { Utilities.sleep(5000); continue; }
-    if (code < 200 || code >= 300) {
-      var msg = body && body.error ? (body.error.message || body.error.status) : ('HTTP ' + code);
-      return { json: { error: { message: 'HTTP ' + code + ': ' + msg } } };
-    }
-    if (provider === 'openai') return { json: body };
-    return { json: L.geminiToChatResponse(body, settings.gemini_model) };
   }
-  return { json: { error: { message: 'AIサーバーが一時的に利用できない' } } };
+
+  var headers = { 'x-goog-api-key': key };
+  var useSchema = props.getProperty('GEMINI_NO_SCHEMA') !== '1';
+  var models = geminiModels_(settings);
+  var lastMsg = '';
+  var tries = 0;
+  for (var i = 0; i < models.length && tries < 8; i++) {
+    var model = models[i];
+    for (var attempt = 0; attempt < 3 && tries < 8; attempt++) {
+      tries++;
+      var payload = L.toGeminiRequest(openaiRequest, settings);
+      if (!useSchema) delete payload.generationConfig.responseSchema;
+      var res = postJson_(L.geminiEndpoint(model), headers, payload);
+      if (res.code >= 200 && res.code < 300) {
+        if (props.getProperty('GEMINI_MODEL_OK') !== model) props.setProperty('GEMINI_MODEL_OK', model);
+        return { json: L.geminiToChatResponse(res.body, model) };
+      }
+      var cls = classifyAiError_(res);
+      lastMsg = cls.msg;
+      if (cls.kind === 'rate') return { rateLimited: true, json: null };
+      if (cls.kind === 'schema' && useSchema) {
+        // 応答形式の指定が受け付けられない → 指定なし（JSON 出力のみ）で再試行。形式はプログラム側で検証する
+        useSchema = false;
+        props.setProperty('GEMINI_NO_SCHEMA', '1');
+        continue;
+      }
+      if (cls.kind === 'temporary' && attempt === 0) { Utilities.sleep(5000); continue; }
+      break; // model → 次のモデル / key・region・other → 終了
+    }
+    if (!/HTTP 404|not found|is not supported|no longer available|deprecated/i.test(lastMsg)) break;
+  }
+  return { json: { error: { message: lastMsg || 'AIサーバーが一時的に利用できない' } } };
+}
+
+// ---------------- 診断 ----------------
+// メニュー「診断」：APIキー・モデル・応答形式を実際に 1 回だけ試し、原因をそのまま表示する
+function diagnose() {
+  var lines = [];
+  var settings = L.loadSettings(L.fromRows(readSheet_('settings'))).settings;
+  var props = PropertiesService.getScriptProperties();
+  var provider = settings.ai_provider === 'openai' ? 'openai' : 'gemini';
+  lines.push('AI: ' + provider + ' / 設定モデル: ' + (provider === 'openai' ? settings.openai_model : settings.gemini_model) +
+    ' / 動作確認済みモデル: ' + (props.getProperty('GEMINI_MODEL_OK') || 'なし') + ' / 形式指定: ' + (props.getProperty('GEMINI_NO_SCHEMA') === '1' ? 'オフ' : 'オン'));
+  var keyName = provider === 'openai' ? 'OPENAI_API_KEY' : 'GEMINI_API_KEY';
+  var key = props.getProperty(keyName);
+  lines.push('APIキー: ' + (key ? '設定済み（末尾 ' + key.slice(-4) + '、' + key.length + '文字）' : '未設定'));
+  if (key) {
+    var req = L.buildExtractionRequest({
+      item: { title: '診断テスト', link: 'https://example.com/test', source_name: '診断', source_trust: 'media', genre: 'other' },
+      sourceText: 'テスト社は、12月31日まで、決済額の10%をテストポイントで還元するキャンペーンを実施する。付与上限は500ポイント。',
+      links: [], settings: settings, today: L.jstDate(new Date()),
+    });
+    var r = callAi_(req, settings, provider);
+    if (r.rateLimited) lines.push('AI呼び出し: 回数制限（HTTP 429）。無料枠の上限に達しています。時間をおけば自動で再開します。');
+    else {
+      var parsed = L.parseChatResponse(r.json);
+      lines.push('AI呼び出し: ' + (parsed.ok ? '成功' : '失敗 → ' + parsed.error));
+      if (parsed.ok) {
+        var v = L.validateExtraction(parsed.data, { sourceText: req.messages[1].content, allowedUrls: [], articleUrl: 'https://example.com/test' });
+        lines.push('抽出結果の検証: ' + (v.critical ? '必須項目なし' : 'OK') + (v.issues.length ? '（' + v.issues.slice(0, 2).join(' / ') + '）' : ''));
+      }
+      lines.push('使用モデル: ' + (props.getProperty('GEMINI_MODEL_OK') || '-') + ' / 形式指定: ' + (props.getProperty('GEMINI_NO_SCHEMA') === '1' ? 'オフ' : 'オン'));
+    }
+  }
+  var items = L.fromRows(readSheet_('items'));
+  var counts = {};
+  items.forEach(function (it) { counts[it.status] = (counts[it.status] || 0) + 1; });
+  lines.push('件数: ' + Object.keys(counts).map(function (k) { return k + ' ' + counts[k]; }).join('、'));
+  var errMsgs = {};
+  items.filter(function (it) { return it.status === 'エラー' && it.error_message; }).forEach(function (it) {
+    var m = String(it.error_message).slice(0, 120); errMsgs[m] = (errMsgs[m] || 0) + 1;
+  });
+  Object.keys(errMsgs).slice(0, 3).forEach(function (m) { lines.push('エラー行の理由（' + errMsgs[m] + '件）: ' + m); });
+  var errs = L.fromRows(readSheet_('errors')).slice(-3);
+  errs.forEach(function (e) { lines.push('最近のerrors: [' + e.workflow + '/' + e.stage + '] ' + String(e.message).slice(0, 120)); });
+  var cost = L.fromRows(readSheet_('cost_log'));
+  var allowance = L.budgetAllowance(cost, L.jstMonth(new Date()), settings, L.jstDate(new Date()), provider);
+  lines.push('今日のAI評価: ' + allowance.calls_today + '件 / 上限 ' + settings.ai_daily_max_items + '件 → 今回評価できる件数: ' + allowance.max_items);
+  return lines.join('\n');
+}
+
+function menuDiagnose() {
+  SpreadsheetApp.getUi().alert('診断結果（この文章をそのままコピーして相談できます）\n\n' + diagnose());
+}
+
+/** エラーになった行を「未評価」に戻し、すぐ再評価できるようにする */
+function menuRetryErrors() {
+  var items = L.fromRows(readSheet_('items')).filter(function (r) { return r.status === 'エラー'; });
+  var now = L.toJstIso(new Date());
+  updateRows_('items', 'item_id', items.map(function (r) { return { item_id: r.item_id, status: '未評価', retry_count: 0, error_message: '', updated_at: now }; }));
+  SpreadsheetApp.getUi().alert(items.length + '件を「未評価」に戻しました。「今すぐAI分析」で再評価できます。');
 }
 
 // ---------------- シート ----------------

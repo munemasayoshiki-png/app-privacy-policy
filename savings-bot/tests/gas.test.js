@@ -201,3 +201,79 @@ test('GAS: Code.gs がビルドと一致し、秘密情報を含まない', () =
   assert.ok(!/AIza[0-9A-Za-z_-]{30,}|sk-[A-Za-z0-9]{20,}/.test(CODE));
   assert.ok(!/\bURL\s*\(|new URL\b|URLSearchParams|require\(['"](?!\.\/)/.test(CODE.replace(/\/\/.*$/gm, '')), 'GAS にない API を使わない');
 });
+
+// ---------- Gemini の失敗からの自動回復・診断 ----------
+function geminiScenario(behave) {
+  const calls = [];
+  const base = makeHttp();
+  const http = (url, opt) => {
+    if (url.startsWith('https://generativelanguage.googleapis.com/')) {
+      const model = decodeURIComponent(url.match(/models\/([^:]+):/)[1]);
+      const payload = JSON.parse(opt.payload);
+      calls.push({ model, schema: !!payload.generationConfig.responseSchema });
+      const r = behave(model, payload);
+      if (r) return r;
+      const text = payload.contents[0].parts[0].text;
+      return geminiOk(/Aペイ/.test(text) ? F.aiGood() : { is_savings_offer: false, not_offer_reason: 't', genre: 'other', rewards: [], steps: [], key_conditions: [], risks: [], missing_info: [], confidence: 'high' });
+    }
+    return base(url, opt);
+  };
+  const gas = loadGas(CODE, { http });
+  gas.call('setupSheets');
+  const sh = gas.sheets.sources; sh.data.length = 1;
+  for (const s of F.SOURCES.slice(0, 1)) sh.data.push(sh.data[0].map((h) => (s[h] === undefined ? '' : s[h])));
+  gas.props.GEMINI_API_KEY = 'test-key-abcd';
+  return { gas, calls };
+}
+
+test('GAS: モデル名が使えない(404)ときは別のモデルに自動で切り替えて記憶する', () => {
+  const { gas, calls } = geminiScenario((model) => (model === 'gemini-2.5-flash-lite' || model === 'gemini-flash-lite-latest'
+    ? { code: 404, body: { error: { code: 404, message: `models/${model} is not found for API version v1beta`, status: 'NOT_FOUND' } } } : null));
+  gas.call('runCollect');
+  gas.call('runAnalyze');
+  const a = rowsOf(gas, 'items').find((i) => /Aペイ/.test(i.title));
+  assert.equal(a.status, '承認待ち', a.error_message);
+  assert.equal(gas.props.GEMINI_MODEL_OK, 'gemini-flash-latest');
+  const n = calls.length;
+  gas.call('runAnalyze');
+  assert.ok(calls.slice(n).every((c) => c.model === 'gemini-flash-latest'), '2回目からは動いたモデルを最初に使う');
+});
+
+test('GAS: 応答形式(スキーマ)を拒否されたら形式指定なしで再試行し、結果はプログラムで検証', () => {
+  const { gas, calls } = geminiScenario((model, payload) => (payload.generationConfig.responseSchema
+    ? { code: 400, body: { error: { code: 400, message: 'The specified schema produces a constraint that has too many states for serving.', status: 'INVALID_ARGUMENT' } } } : null));
+  gas.call('runCollect');
+  gas.call('runAnalyze');
+  const a = rowsOf(gas, 'items').find((i) => /Aペイ/.test(i.title));
+  assert.equal(a.status, '承認待ち', a.error_message);
+  assert.equal(gas.props.GEMINI_NO_SCHEMA, '1');
+  assert.ok(calls.some((c) => !c.schema));
+});
+
+test('GAS: APIキーが無効なら分かりやすい理由でエラーにし、診断で原因を表示', () => {
+  const { gas } = geminiScenario(() => ({ code: 400, body: { error: { code: 400, message: 'API key not valid. Please pass a valid API key.', status: 'INVALID_ARGUMENT' } } }));
+  gas.call('runCollect');
+  gas.call('runAnalyze');
+  const rows = rowsOf(gas, 'items');
+  assert.ok(rows.every((r) => r.status === 'エラー' && /APIキーが無効/.test(r.error_message)));
+  const d = gas.call('diagnose');
+  assert.match(d, /APIキー: 設定済み（末尾 abcd/);
+  assert.match(d, /AI呼び出し: 失敗 → .*APIキーが無効/);
+  assert.match(d, /エラー行の理由/);
+  assert.ok(!d.includes('test-key-abcd'), '診断にキー全体を表示しない');
+  // 再評価メニュー
+  gas.call('menuRetryErrors');
+  assert.ok(rowsOf(gas, 'items').every((r) => r.status === '未評価'));
+});
+
+test('GAS: 診断は正常時に成功と検証結果を表示', () => {
+  const { gas } = geminiScenario((model, payload) => (/診断テスト/.test(payload.contents[0].parts[0].text)
+    ? geminiOk({ is_savings_offer: true, not_offer_reason: null, campaign_name: '還元キャンペーン', provider: 'テスト社', genre: 'points', summary: 's', post_hook: null,
+      start_date: null, start_date_evidence: null, end_date: null, end_date_evidence: null,
+      rewards: [{ kind: 'points', amount_yen: null, rate_percent: 10, cap_yen: 500, point_program: 'テストポイント', points_limited_time: null, lottery_winners: null, evidence: '決済額の10%をテストポイントで還元する / 付与上限は500ポイント' }],
+      required_spend_yen: null, required_spend_evidence: null, spend_type: 'everyday', recurring_cost_monthly_yen: null, recurring_months_min: null, recurring_evidence: null,
+      auto_renewal: false, fees_yen: null, fees_evidence: null, steps: [], audience: 'unknown', audience_note: null, limited_quantity: false, key_conditions: [], risks: [], official_url: null, confidence: 'high', missing_info: [] }) : null));
+  const d = gas.call('diagnose');
+  assert.match(d, /AI呼び出し: 成功/);
+  assert.match(d, /抽出結果の検証: OK/);
+});
