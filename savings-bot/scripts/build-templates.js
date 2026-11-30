@@ -14,6 +14,12 @@ const ROOT = path.join(__dirname, '..');
 const OUT = path.join(ROOT, 'templates');
 
 const SETTING_DESCRIPTIONS = {
+  ai_provider: 'AI の提供元（gemini / openai）。Apps Script 版で使用。n8n 版は常に OpenAI',
+  gemini_model: 'Gemini のモデル名（無料枠のあるモデルを指定）',
+  gemini_price_input_per_1m_usd: 'Gemini 入力単価(USD/100万トークン)。無料枠なら 0',
+  gemini_price_output_per_1m_usd: 'Gemini 出力単価(USD/100万トークン)。無料枠なら 0',
+  ai_daily_max_items: '1日に AI 評価する最大件数（無料枠の回数制限対策）',
+  ai_call_interval_ms: 'AI 呼び出しの間隔（ミリ秒）。無料枠の1分あたり回数制限対策',
   openai_model: 'OpenAI のモデル名。単価を変えたら price_* も更新する',
   openai_max_completion_tokens: '1件あたりの最大出力トークン（推論トークンを含む）',
   openai_reasoning_effort: 'gpt-5 系の推論量（minimal/low/medium/high）。空欄で送信しない',

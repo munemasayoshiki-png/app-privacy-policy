@@ -5,7 +5,7 @@
   "description": "AI節約情報収集・評価・X投稿案生成システム（n8n Cloud向け）",
   "license": "UNLICENSED",
   "scripts": {
-    "build": "node scripts/build-prompts.js && node scripts/build-workflows.js && node scripts/build-templates.js",
+    "build": "node scripts/build-prompts.js && node scripts/build-workflows.js && node scripts/build-templates.js && node scripts/build-gas.js",
     "build:xlsx": "python3 scripts/build_xlsx.py",
     "test": "node --test tests/*.test.js",
     "check:sources": "NODE_USE_ENV_PROXY=1 node scripts/check-sources.js",

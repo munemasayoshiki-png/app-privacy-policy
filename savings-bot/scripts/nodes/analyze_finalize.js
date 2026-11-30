@@ -4,7 +4,8 @@
 // 参照: Official Robots Decision, Read Settings, Read Items
 // 出力: _type = item_update | cost | error | run
 
-function run(ctx, L) {
+function run(ctx, L, options) {
+  const provider = (options && options.provider) || null;
   const prev = ctx.node('Official Robots Decision');
   const responses = ctx.input;
   if (prev.length !== responses.length) throw new Error(`Official Robots Decision(${prev.length})とFetch Official Page(${responses.length})の件数が一致しない`);
@@ -29,9 +30,9 @@ function run(ctx, L) {
 
     // 費用記録（API 呼び出しがあった場合のみ）
     if (p.usage) {
-      const c = L.estimateCost(p.usage, settings);
+      const c = L.estimateCost(p.usage, settings, provider || settings.ai_provider);
       totalCost += c.cost_jpy;
-      out.push({ _type: 'cost', row: L.toRow('cost_log', Object.assign({ timestamp: nowIso, month, workflow: 'B_analyze', item_id: item.item_id, model: p.model || settings.openai_model }, c)) });
+      out.push({ _type: 'cost', row: L.toRow('cost_log', Object.assign({ timestamp: nowIso, month, workflow: 'B_analyze', item_id: item.item_id, model: p.model || (provider === 'gemini' ? settings.gemini_model : settings.openai_model) }, c)) });
     }
 
     if (!p.ai_ok) {

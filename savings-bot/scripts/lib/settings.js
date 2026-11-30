@@ -5,6 +5,12 @@ const { toNum, toBool } = require('./util');
 
 const DEFAULT_SETTINGS = {
   // AI
+  ai_provider: 'gemini', // gemini（無料枠）/ openai。n8n 版は常に openai
+  gemini_model: 'gemini-2.5-flash-lite',
+  gemini_price_input_per_1m_usd: 0, // 無料枠なら 0。有料枠に切り替えたら公式価格に更新
+  gemini_price_output_per_1m_usd: 0,
+  ai_daily_max_items: 20, // 1日に AI 評価する最大件数（Gemini 無料枠の回数制限対策）
+  ai_call_interval_ms: 4500, // AI 呼び出しの間隔（無料枠の 1 分あたり回数制限対策）
   openai_model: 'gpt-5-mini',
   openai_max_completion_tokens: 6000,
   openai_reasoning_effort: 'low', // gpt-5 系のみ送信。空欄なら送信しない

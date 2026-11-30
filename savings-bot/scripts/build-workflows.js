@@ -27,7 +27,7 @@ function collectModules(entry) {
   return mods;
 }
 
-const ALL_LIBS = ['util', 'url', 'html', 'feed', 'robots', 'dedup', 'classify', 'xtext', 'settings', 'validate', 'scoring', 'post', 'approval', 'sheets', 'cost', 'http', 'openai_parse'];
+const ALL_LIBS = ['util', 'url', 'html', 'feed', 'robots', 'dedup', 'classify', 'xtext', 'settings', 'validate', 'scoring', 'post', 'approval', 'sheets', 'cost', 'http', 'openai_parse', 'gemini'];
 
 function bundleLib(libs) {
   const list = libs || ALL_LIBS;
@@ -259,7 +259,7 @@ function buildB() {
   b.add(N.sheetRead('Read Settings', 'settings'));
   b.add(N.sheetRead('Read Cost Log', 'cost_log'));
   b.add(N.sheetRead('Read Items', 'items'));
-  b.add(N.code('Select Targets', 'analyze_select.js', {}, '未評価を新しい順に、予算内の件数だけ選ぶ'));
+  b.add(N.code('Select Targets', 'analyze_select.js', { provider: 'openai' }, '未評価を新しい順に、予算内の件数だけ選ぶ'));
   b.add(N.httpGet('Fetch robots.txt'));
   b.add(N.code('Robots Decision', 'robots_decide.js', { prev: 'Select Targets', urlField: 'fetch_url', prefix: 'page' }));
   b.add(N.httpGet('Fetch Page'));
@@ -269,7 +269,7 @@ function buildB() {
   b.add(N.httpGet('Fetch Official robots.txt'));
   b.add(N.code('Official Robots Decision', 'robots_decide.js', { prev: 'Validate Extraction', urlField: 'official_url', prefix: 'official' }));
   b.add(N.httpGet('Fetch Official Page'));
-  b.add(N.code('Finalize', 'analyze_finalize.js', {}, '公式照合・採点・投稿案・ステータス決定'));
+  b.add(N.code('Finalize', 'analyze_finalize.js', { provider: 'openai' }, '公式照合・採点・投稿案・ステータス決定'));
   const px = b.at();
   b.add(N.pick('Pick Item Updates', 'item_update'), [px, 100]);
   b.add(N.pick('Pick Cost', 'cost'), [px, 260]);

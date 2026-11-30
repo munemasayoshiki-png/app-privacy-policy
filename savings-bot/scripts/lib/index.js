@@ -19,4 +19,5 @@ module.exports = Object.assign({},
   require('./openai'),
   require('./http'),
   require('./openai_parse'),
+  require('./gemini'),
 );

@@ -23,6 +23,23 @@
                                          ▼ 人間が手動で X に投稿 → status=投稿済み
 ```
 
+## 1b. 無料版（Google Apps Script）
+
+n8n の代わりに、スプレッドシートに紐づく Apps Script が同じ処理を実行します（`apps-script/Code.gs`）。
+
+| n8n 版 | Apps Script 版 |
+|---|---|
+| Schedule Trigger | 時間主導型トリガー（メニュー「自動実行を開始」で作成） |
+| HTTP Request ノード | `UrlFetchApp`（Shift_JIS / EUC-JP も自動判定して読める） |
+| Google Sheets ノード | `SpreadsheetApp`（`'` を付けて数式・日付への自動変換を防止。更新は渡した列だけ） |
+| OpenAI（HTTP + 認証情報） | Gemini `generateContent`（既定）または OpenAI。キーはスクリプト プロパティ |
+| Code ノード | `scripts/nodes/*.js` の `run()` を同じ順序で呼ぶ（`scripts/gas/main.js`） |
+| Error Workflow | 例外を `errors` に記録して再送出（Google から失敗通知メール） |
+
+Gemini には OpenAI 形式のリクエストを変換して送り（`scripts/lib/gemini.js`）、応答も OpenAI 形式に戻すため、
+検証・採点以降の処理は共通です。Apps Script の 1 回 6 分制限に対しては 4.5 分で打ち切り、
+Gemini の回数制限（HTTP 429）では残りを「未評価」のまま次回に回します（エラーにしない）。
+
 ## 2. 設計方針
 
 | 方針 | 実装 |

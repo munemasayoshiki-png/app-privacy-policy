@@ -4,8 +4,13 @@
 **実質節約額・時間対効果・利用しやすさ・リスク・鮮度** を 100 点満点で評価して、
 X（旧Twitter）向けの投稿案を Google スプレッドシートに作ります。**投稿は人間が承認してから手動で行います。**
 
-- ワークフロー: n8n Cloud（インポート用 JSON 4 本）
-- AI: OpenAI API（Structured Outputs で条件を抽出。計算・採点はプログラム）
+2 つの版があり、中身のロジック（収集・検証・採点・投稿案・承認管理）は同じコードです。
+
+| 版 | 動かす場所 | AI | 毎月の費用 | 手順 |
+|---|---|---|---|---|
+| **無料版（おすすめ）** | Google Apps Script（スプレッドシート内） | Gemini API 無料枠（OpenAI も可） | 原則 0 円 | [SETUP_APPS_SCRIPT.md](SETUP_APPS_SCRIPT.md) |
+| n8n 版 | n8n Cloud | OpenAI API | n8n の月額 + AI の従量課金 | [SETUP.md](SETUP.md) |
+
 - データ管理・承認: Google スプレッドシート
 - 補助プログラム・テスト: JavaScript（Node.js 18+、外部依存なし）
 
@@ -20,15 +25,17 @@ X（旧Twitter）向けの投稿案を Google スプレッドシートに作り�
 - **人間の承認が必須**: 自動処理は「承認済み」「投稿済み」を設定しない。承認者名が必須で、
   承認後に本文を変えると自動で差し戻し。将来 X API を追加する場合のガード関数 `canAutoPost` も用意。
 - **規約遵守**: 毎回 robots.txt を確認、取得間隔、User-Agent の明示、記事本文は保存しない。
-- **低コスト**: キーワードの一次選別、評価件数の上限、月次予算（既定 1,000 円）、費用を `cost_log` に記録。
+- **低コスト**: 無料版は月 0 円。キーワードの一次選別、優先度順の評価、1 日の件数上限、月次予算の日割り、費用を `cost_log` に記録。
 - **冪等**: 何度再実行しても重複登録・重複評価しない。
 
-## クイックスタート
+## クイックスタート（無料版）
 
-1. [SETUP.md](SETUP.md) に従って、スプレッドシート作成 → n8n に認証情報登録 → `workflows/*.json` をインポート。
-2. Workflow A を手動実行 → `items` シートに「未評価」が入る。
-3. Workflow B を手動実行（OpenAI 課金あり）→ 評価と投稿案が入る。
+1. Gemini の API キーを作る（無料）。
+2. スプレッドシートの「拡張機能 → Apps Script」に `apps-script/Code.gs` を貼り付けて保存。
+3. メニュー「節約ボット」→ ① 初期設定 → ② APIキー設定 → 今すぐ情報収集 → 今すぐAI分析。
 4. `review_queue` シートで確認し、`承認済み` + `approved_by` を入力 → X に手動投稿 → `投稿済み`。
+
+詳しくは [SETUP_APPS_SCRIPT.md](SETUP_APPS_SCRIPT.md)。n8n 版は [SETUP.md](SETUP.md)。
 
 日々の運用は [OPERATIONS.md](OPERATIONS.md) を参照してください。
 
@@ -36,7 +43,8 @@ X（旧Twitter）向けの投稿案を Google スプレッドシートに作り�
 
 | ファイル | 内容 |
 |---|---|
-| [SETUP.md](SETUP.md) | n8n Cloud・スプレッドシートの設定手順、費用の目安 |
+| [SETUP_APPS_SCRIPT.md](SETUP_APPS_SCRIPT.md) | 無料版（Apps Script + Gemini）の設定手順 |
+| [SETUP.md](SETUP.md) | n8n 版の設定手順、費用の目安 |
 | [OPERATIONS.md](OPERATIONS.md) | 日常の承認作業、障害対応、再実行・一時停止 |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | システム設計、データモデル、ステータス遷移、X API 連携時の設計 |
 | [SOURCES.md](SOURCES.md) | 情報源一覧（取得確認済み）、取得方法、規約への配慮、追加方法 |
@@ -48,6 +56,7 @@ X（旧Twitter）向けの投稿案を Google スプレッドシートに作り�
 
 | パス | 内容 |
 |---|---|
+| `apps-script/Code.gs` | **無料版**: スプレッドシートの Apps Script に貼り付ける 1 ファイル（ビルド生成物） |
 | `workflows/A_collect.json` | Workflow A：情報収集（2 時間ごと） |
 | `workflows/B_analyze.json` | Workflow B：AI 分析・採点・投稿案（3 時間ごと） |
 | `workflows/C_approval.json` | Workflow C：承認管理・期限切れ・重複投稿防止（毎日 7:10） |

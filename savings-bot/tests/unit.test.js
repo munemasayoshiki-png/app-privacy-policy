@@ -99,7 +99,7 @@ test('robots.txt: 最長一致・ワイルドカード・UA グループ', () =>
 });
 
 // ---------- 金額計算・採点 ----------
-const S = L.DEFAULT_SETTINGS;
+const S = Object.assign({}, L.DEFAULT_SETTINGS, { ai_provider: 'openai', ai_daily_max_items: 0 }); // 費用計算テストは OpenAI 単価で行う
 const baseData = (over) => Object.assign({
   is_savings_offer: true, campaign_name: 'テスト', provider: 'X', rewards: [], spend_type: 'none', steps: ['entry'],
   audience: 'all_consumers', key_conditions: [], confidence: 'high', limited_quantity: false, auto_renewal: false,
@@ -367,4 +367,46 @@ test('優先度: 節約らしい見出しを先に評価し、セミナー等は
   const product = { title: '新製品のタブレットを発売', description: '', genre: 'other', source_trust: 'primary_company' };
   assert.ok(L.priorityScore(good) > L.priorityScore(product));
   assert.ok(L.priorityScore(product) > L.priorityScore(seminar) || L.priorityScore(seminar) < L.priorityScore(good));
+});
+
+// ---------- Gemini ----------
+test('Gemini: スキーマ変換（nullable・additionalProperties 除去）', () => {
+  const g = L.toGeminiSchema(require('../prompts/extraction_schema.json').schema);
+  assert.equal(g.type, 'OBJECT');
+  assert.equal(g.properties.campaign_name.type, 'STRING');
+  assert.equal(g.properties.campaign_name.nullable, true);
+  assert.equal(g.properties.rewards.items.properties.amount_yen.type, 'NUMBER');
+  assert.equal(g.properties.genre.enum.length, 12);
+  assert.ok(!JSON.stringify(g).includes('additionalProperties'));
+  assert.ok(!JSON.stringify(g).includes('"null"'));
+  assert.deepEqual(g.required, require('../prompts/extraction_schema.json').schema.required);
+});
+
+test('Gemini: リクエスト変換と応答の解析', () => {
+  const req = L.buildExtractionRequest({ item: { title: 't', link: 'https://a.example.com' }, sourceText: '本文', settings: S, today: '2026-11-30' });
+  const g = L.toGeminiRequest(req, S);
+  assert.match(g.systemInstruction.parts[0].text, /取得本文/);
+  assert.equal(g.contents[0].role, 'user');
+  assert.equal(g.generationConfig.responseMimeType, 'application/json');
+  assert.equal(g.generationConfig.temperature, 0);
+  assert.match(L.geminiEndpoint('gemini-2.5-flash-lite'), /models\/gemini-2\.5-flash-lite:generateContent$/);
+  const ok = L.geminiToChatResponse({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: '{"is_savings_offer":false}' }] } }], usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 20, thoughtsTokenCount: 5 } });
+  const parsed = L.parseChatResponse(ok);
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.data.is_savings_offer, false);
+  assert.equal(parsed.usage.completion_tokens, 25);
+  assert.equal(L.parseChatResponse(L.geminiToChatResponse({ error: { code: 429, message: 'Resource exhausted', status: 'RESOURCE_EXHAUSTED' } })).ok, false);
+  assert.equal(L.parseChatResponse(L.geminiToChatResponse({ candidates: [{ finishReason: 'MAX_TOKENS', content: { parts: [{ text: '{"a"' }] } }] })).ok, false);
+  assert.equal(L.parseChatResponse(L.geminiToChatResponse({ candidates: [{ finishReason: 'SAFETY' }] })).ok, false);
+  assert.equal(L.parseChatResponse(L.geminiToChatResponse({ promptFeedback: { blockReason: 'OTHER' } })).ok, false);
+});
+
+test('Gemini 無料枠: 費用0円、1日の件数上限で制限', () => {
+  const g = Object.assign({}, L.DEFAULT_SETTINGS, { ai_provider: 'gemini', ai_daily_max_items: 3, max_items_per_run: 10 });
+  assert.equal(L.estimateCost({ prompt_tokens: 1e6, completion_tokens: 1e6 }, g).cost_jpy, 0);
+  assert.equal(L.budgetAllowance([], '2026-11', g, '2026-11-30').max_items, 3);
+  const today = [{ timestamp: '2026-11-30T09:00:00+09:00', month: '2026-11', cost_jpy: 0 }, { timestamp: '2026-11-30T12:00:00+09:00', month: '2026-11', cost_jpy: 0 }];
+  assert.equal(L.budgetAllowance(today, '2026-11', g, '2026-11-30').max_items, 1);
+  assert.equal(L.budgetAllowance(today.concat(today), '2026-11', g, '2026-11-30').max_items, 0);
+  assert.equal(L.budgetAllowance([], '2026-11', Object.assign({}, g, { monthly_budget_jpy: 0 }), '2026-11-30').max_items, 0, '予算0円なら停止');
 });
