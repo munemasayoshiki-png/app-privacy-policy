@@ -5,64 +5,359 @@
     "type": "object",
     "additionalProperties": false,
     "required": [
-      "is_savings_offer", "not_offer_reason", "campaign_name", "provider", "genre", "summary", "post_hook",
-      "start_date", "start_date_evidence", "end_date", "end_date_evidence", "rewards",
-      "required_spend_yen", "required_spend_evidence", "spend_type",
-      "recurring_cost_monthly_yen", "recurring_months_min", "recurring_evidence", "auto_renewal",
-      "fees_yen", "fees_evidence", "steps", "audience", "audience_note", "limited_quantity",
-      "key_conditions", "risks", "official_url", "confidence", "missing_info"
+      "is_savings_offer",
+      "not_offer_reason",
+      "campaign_name",
+      "provider",
+      "genre",
+      "summary",
+      "post_hook",
+      "start_date",
+      "start_date_evidence",
+      "end_date",
+      "end_date_evidence",
+      "rewards",
+      "required_spend_yen",
+      "required_spend_evidence",
+      "spend_type",
+      "recurring_cost_monthly_yen",
+      "recurring_months_min",
+      "recurring_evidence",
+      "auto_renewal",
+      "fees_yen",
+      "fees_evidence",
+      "steps",
+      "audience",
+      "audience_note",
+      "limited_quantity",
+      "key_conditions",
+      "risks",
+      "official_url",
+      "confidence",
+      "missing_info",
+      "area_scope",
+      "areas",
+      "area_evidence"
     ],
     "properties": {
-      "is_savings_offer": { "type": "boolean" },
-      "not_offer_reason": { "type": ["string", "null"] },
-      "campaign_name": { "type": ["string", "null"] },
-      "provider": { "type": ["string", "null"] },
-      "genre": { "type": "string", "enum": ["credit_cashless", "bank_securities", "points", "retail_food", "ecommerce", "telecom", "utilities", "travel", "subscription", "free_trial", "subsidy", "other"] },
-      "summary": { "type": ["string", "null"] },
-      "post_hook": { "type": ["string", "null"] },
-      "start_date": { "type": ["string", "null"] },
-      "start_date_evidence": { "type": ["string", "null"] },
-      "end_date": { "type": ["string", "null"] },
-      "end_date_evidence": { "type": ["string", "null"] },
+      "is_savings_offer": {
+        "type": "boolean"
+      },
+      "not_offer_reason": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "campaign_name": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "provider": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "genre": {
+        "type": "string",
+        "enum": [
+          "credit_cashless",
+          "bank_securities",
+          "points",
+          "retail_food",
+          "ecommerce",
+          "telecom",
+          "utilities",
+          "travel",
+          "subscription",
+          "free_trial",
+          "subsidy",
+          "other"
+        ]
+      },
+      "summary": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "post_hook": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "start_date": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "start_date_evidence": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "end_date": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "end_date_evidence": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
       "rewards": {
         "type": "array",
         "items": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["kind", "amount_yen", "rate_percent", "cap_yen", "point_program", "points_limited_time", "lottery_winners", "evidence"],
+          "required": [
+            "kind",
+            "amount_yen",
+            "rate_percent",
+            "cap_yen",
+            "point_program",
+            "points_limited_time",
+            "lottery_winners",
+            "evidence"
+          ],
           "properties": {
-            "kind": { "type": "string", "enum": ["cash", "discount", "points", "cashback", "free_item", "lottery", "coupon", "other"] },
-            "amount_yen": { "type": ["number", "null"] },
-            "rate_percent": { "type": ["number", "null"] },
-            "cap_yen": { "type": ["number", "null"] },
-            "point_program": { "type": ["string", "null"] },
-            "points_limited_time": { "type": ["boolean", "null"] },
-            "lottery_winners": { "type": ["number", "null"] },
-            "evidence": { "type": "string" }
+            "kind": {
+              "type": "string",
+              "enum": [
+                "cash",
+                "discount",
+                "points",
+                "cashback",
+                "free_item",
+                "lottery",
+                "coupon",
+                "other"
+              ]
+            },
+            "amount_yen": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "rate_percent": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "cap_yen": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "point_program": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "points_limited_time": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "lottery_winners": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "evidence": {
+              "type": "string"
+            }
           }
         }
       },
-      "required_spend_yen": { "type": ["number", "null"] },
-      "required_spend_evidence": { "type": ["string", "null"] },
-      "spend_type": { "type": "string", "enum": ["none", "everyday", "planned", "discretionary", "unknown"] },
-      "recurring_cost_monthly_yen": { "type": ["number", "null"] },
-      "recurring_months_min": { "type": ["number", "null"] },
-      "recurring_evidence": { "type": ["string", "null"] },
-      "auto_renewal": { "type": ["boolean", "null"] },
-      "fees_yen": { "type": ["number", "null"] },
-      "fees_evidence": { "type": ["string", "null"] },
+      "required_spend_yen": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "required_spend_evidence": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "spend_type": {
+        "type": "string",
+        "enum": [
+          "none",
+          "everyday",
+          "planned",
+          "discretionary",
+          "unknown"
+        ]
+      },
+      "recurring_cost_monthly_yen": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "recurring_months_min": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "recurring_evidence": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "auto_renewal": {
+        "type": [
+          "boolean",
+          "null"
+        ]
+      },
+      "fees_yen": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "fees_evidence": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
       "steps": {
         "type": "array",
-        "items": { "type": "string", "enum": ["entry", "app_install", "account_signup", "account_opening", "card_application", "identity_verification", "purchase", "store_visit", "document_submission", "survey", "referral", "payment_setting", "other"] }
+        "items": {
+          "type": "string",
+          "enum": [
+            "entry",
+            "app_install",
+            "account_signup",
+            "account_opening",
+            "card_application",
+            "identity_verification",
+            "purchase",
+            "store_visit",
+            "document_submission",
+            "survey",
+            "referral",
+            "payment_setting",
+            "other"
+          ]
+        }
       },
-      "audience": { "type": "string", "enum": ["all_consumers", "nationwide_conditional", "new_customers_only", "existing_members_only", "regional", "business_only", "specific_group", "unknown"] },
-      "audience_note": { "type": ["string", "null"] },
-      "limited_quantity": { "type": ["boolean", "null"] },
-      "key_conditions": { "type": "array", "items": { "type": "string" } },
-      "risks": { "type": "array", "items": { "type": "string" } },
-      "official_url": { "type": ["string", "null"] },
-      "confidence": { "type": "string", "enum": ["high", "medium", "low"] },
-      "missing_info": { "type": "array", "items": { "type": "string" } }
+      "audience": {
+        "type": "string",
+        "enum": [
+          "all_consumers",
+          "nationwide_conditional",
+          "new_customers_only",
+          "existing_members_only",
+          "regional",
+          "business_only",
+          "specific_group",
+          "unknown"
+        ]
+      },
+      "audience_note": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "limited_quantity": {
+        "type": [
+          "boolean",
+          "null"
+        ]
+      },
+      "key_conditions": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "risks": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "official_url": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "confidence": {
+        "type": "string",
+        "enum": [
+          "high",
+          "medium",
+          "low"
+        ]
+      },
+      "missing_info": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "area_scope": {
+        "type": "string",
+        "enum": [
+          "nationwide",
+          "regional",
+          "online",
+          "unknown"
+        ]
+      },
+      "areas": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "prefecture",
+            "municipality"
+          ],
+          "properties": {
+            "prefecture": {
+              "type": "string"
+            },
+            "municipality": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        }
+      },
+      "area_evidence": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
     }
   }
 }

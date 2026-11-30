@@ -20,4 +20,5 @@ module.exports = Object.assign({},
   require('./http'),
   require('./openai_parse'),
   require('./gemini'),
+  require('./region'),
 );

@@ -3,6 +3,7 @@
 
 const { hashKey, daysBetweenYmd, toNum, parseDate, jstDate } = require('./util');
 const { weightedLength, extractUrls } = require('./xtext');
+const { parseTargetAreas, prefilterRegion } = require('./region');
 
 const STATUS = {
   NEW: '未評価', REVIEW: '要確認', PENDING: '承認待ち', APPROVED: '承認済み',
@@ -77,6 +78,17 @@ function manageItems(rows, ctx) {
     const fetched = rowDate(r.fetched_at);
     const age = fetched ? daysBetweenYmd(fetched, today) : null;
     if (age !== null && age > (s.backlog_days || 7)) upd(r, { status: STATUS.REJECTED, reject_reason: `自動: 未評価のまま${age}日経過（優先度が低くAI評価を見送り）` });
+  }
+
+  // 1c) 対象地域外（地域の判定を導入する前に評価された行も、タイトル・対象者の記述から推定して除外）
+  const targets = parseTargetAreas(s.target_areas);
+  if (targets.enabled) {
+    for (const r of valid) {
+      if (![STATUS.NEW, STATUS.PENDING, STATUS.REVIEW].includes(r.status)) continue;
+      if (/地域:/.test(String(r.audience || ''))) continue; // AI で地域判定済み
+      const pre = prefilterRegion(`${r.title || ''} ${r.audience || ''} ${r.summary || ''} ${r.key_conditions || ''}`, targets);
+      if (pre.decision === 'out') upd(r, { status: STATUS.REJECTED, reject_reason: `自動: 対象地域外（${pre.prefectures.join('・')}・推定）` });
+    }
   }
 
   // 2) エラーの再試行

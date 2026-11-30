@@ -9,6 +9,7 @@ function run(ctx, L) {
   const responses = ctx.input;
   if (plans.length !== responses.length) throw new Error(`Plan Fetch(${plans.length})とFetch Source(${responses.length})の件数が一致しない`);
   const { settings, warnings } = L.loadSettings(L.fromRows(ctx.node('Read Settings')));
+  const targets = L.parseTargetAreas(settings.target_areas);
   const existing = L.fromRows(ctx.node('Read Items')).filter((r) => r.item_id);
   const nowIso = L.toJstIso(ctx.now);
   const today = L.jstDate(ctx.now);
@@ -51,6 +52,8 @@ function run(ctx, L) {
       if (age !== null && age > maxAge) { stats.filtered++; continue; }
       if (it.end_date && it.end_date < today) { stats.filtered++; continue; } // 終了済み
       if (!it.link) { stats.filtered++; continue; }
+      // 対象地域の推定（タイトルと jGrants の対象地域だけで判定。本文の会社所在地で誤判定しないため）
+      if (L.prefilterRegion(`${it.title} ${it.area_text || ''}`, targets).decision === 'out') { stats.filtered++; stats.out_of_area = (stats.out_of_area || 0) + 1; continue; }
       if (count >= maxItems) { stats.filtered++; continue; }
       count++;
       candidates.push({
@@ -90,7 +93,7 @@ function run(ctx, L) {
   for (const e of errors) out.push({ _type: 'error', row: L.toRow('errors', e) });
   out.push({ _type: 'run', row: L.toRow('run_log', {
     timestamp: nowIso, workflow: 'A_collect',
-    summary: `情報源${plans.length}件を取得、新規${stats.new_items}件`,
+    summary: `情報源${plans.length}件を取得、新規${stats.new_items}件${stats.out_of_area ? `（対象地域外で除外${stats.out_of_area}件）` : ''}`,
     fetched: stats.fetched, new_items: stats.new_items, duplicates: stats.duplicates, filtered: stats.filtered, errors: stats.errors,
     analyzed: '', cost_jpy: '',
   }) });

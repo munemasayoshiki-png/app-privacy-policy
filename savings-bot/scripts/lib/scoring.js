@@ -157,6 +157,8 @@ function evaluate(d, ctx) {
   const timePts = interp(yph, TIME_TABLE);
 
   let avail = AUDIENCE_SCORE[d.audience] !== undefined ? AUDIENCE_SCORE[d.audience] : AUDIENCE_SCORE.unknown;
+  // 地域限定でも、利用者の対象地域に入っていれば「条件付きで使える」扱い
+  if (d.audience === 'regional' && ctx.areaDecision === 'in') avail = AUDIENCE_SCORE.nationwide_conditional;
   if (d.limited_quantity) { avail -= 3; flags.push('先着・数量限定'); }
   if (spendType === 'discretionary') avail -= 3;
   else if (spendType === 'planned') avail -= 1;

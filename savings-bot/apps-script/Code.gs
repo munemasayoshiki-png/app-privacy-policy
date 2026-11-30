@@ -5,7 +5,7 @@
 const __LIB = (function () {
   const __mods = {
 "./__index": function (module, exports, require) {
-module.exports = Object.assign({}, require('./util'), require('./url'), require('./html'), require('./feed'), require('./robots'), require('./dedup'), require('./classify'), require('./xtext'), require('./settings'), require('./validate'), require('./scoring'), require('./post'), require('./approval'), require('./sheets'), require('./cost'), require('./http'), require('./openai_parse'), require('./gemini'), require('./openai'));
+module.exports = Object.assign({}, require('./util'), require('./url'), require('./html'), require('./feed'), require('./robots'), require('./dedup'), require('./classify'), require('./xtext'), require('./settings'), require('./validate'), require('./scoring'), require('./post'), require('./approval'), require('./sheets'), require('./cost'), require('./http'), require('./openai_parse'), require('./gemini'), require('./region'), require('./openai'));
 },
 "./approval": function (module, exports, require) {
 'use strict';
@@ -13,6 +13,7 @@ module.exports = Object.assign({}, require('./util'), require('./url'), require(
 
 const { hashKey, daysBetweenYmd, toNum, parseDate, jstDate } = require('./util');
 const { weightedLength, extractUrls } = require('./xtext');
+const { parseTargetAreas, prefilterRegion } = require('./region');
 
 const STATUS = {
   NEW: '未評価', REVIEW: '要確認', PENDING: '承認待ち', APPROVED: '承認済み',
@@ -87,6 +88,17 @@ function manageItems(rows, ctx) {
     const fetched = rowDate(r.fetched_at);
     const age = fetched ? daysBetweenYmd(fetched, today) : null;
     if (age !== null && age > (s.backlog_days || 7)) upd(r, { status: STATUS.REJECTED, reject_reason: `自動: 未評価のまま${age}日経過（優先度が低くAI評価を見送り）` });
+  }
+
+  // 1c) 対象地域外（地域の判定を導入する前に評価された行も、タイトル・対象者の記述から推定して除外）
+  const targets = parseTargetAreas(s.target_areas);
+  if (targets.enabled) {
+    for (const r of valid) {
+      if (![STATUS.NEW, STATUS.PENDING, STATUS.REVIEW].includes(r.status)) continue;
+      if (/地域:/.test(String(r.audience || ''))) continue; // AI で地域判定済み
+      const pre = prefilterRegion(`${r.title || ''} ${r.audience || ''} ${r.summary || ''} ${r.key_conditions || ''}`, targets);
+      if (pre.decision === 'out') upd(r, { status: STATUS.REJECTED, reject_reason: `自動: 対象地域外（${pre.prefectures.join('・')}・推定）` });
+    }
   }
 
   // 2) エラーの再試行
@@ -507,6 +519,7 @@ function parseJgrants(text) {
       description: parts.join(' / '),
       published_at: start ? toJstIso(start) : '',
       end_date: end ? toJstIso(end).slice(0, 10) : '',
+      area_text: String(r.target_area_search || ''),
       guid: `jgrants:${r.id || r.name || r.title}`,
       categories: ['補助金'],
     };
@@ -903,7 +916,7 @@ module.exports = { BANNED_WORDS, containsBanned, validateHook, buildPost, yenApp
 'use strict';
 // 自動生成ファイル。編集は prompts/ で行い `npm run build` を実行すること。
 module.exports = {
-  "system": "あなたは日本の節約・お得情報を審査する、慎重な情報抽出担当者です。\n与えられた「取得本文」だけを根拠に、キャンペーン条件を構造化して抽出します。\n\n# 絶対に守るルール\n\n1. 取得本文に書かれていないことは書かない。推測・補完・一般知識での穴埋めをしない。\n   - 分からない値は null、分からない項目は missing_info に列挙する。\n2. 数値（金額・還元率・上限・必要支出・月額・手数料・当選者数）を出力するときは、\n   その数値を含む本文の一節を evidence 系フィールドに **一字一句そのまま** 引用する。\n   根拠が本文の複数箇所にまたがる場合は、各箇所をそのまま引用して「 / 」（半角スペース・スラッシュ・半角スペース）で区切る。\n   引用できない数値は出力しない（null にする）。\n3. 日付は YYYY-MM-DD 形式。本文に年がなく推定が必要な場合は、本文の公開日・文脈から\n   明らかなときだけ補い、根拠の一節を *_evidence に引用する。曖昧なら null。\n4. official_url は「取得本文中のリンク一覧」または「記事URL」に含まれる URL からのみ選ぶ。\n   キャンペーン主催者（企業・自治体・官公庁）の公式ページを優先する。なければ null。\n   URL を新たに作ったり、ドメインから推測したりしない。\n5. ポイント・マイルは amount_yen にポイント数（1ポイント=1単位）をそのまま入れ、kind を points にする。\n   現金換算はプログラムが行うので、あなたは換算しない。\n6. 「最大◯円」の場合、上限値は cap_yen、還元率は rate_percent に入れる。\n   付与額が固定なら amount_yen に入れる。抽選は kind を lottery にする。\n7. 節約にならない情報（新製品発表、イベント告知、法人向けサービス、セミナー、採用、\n   単なる値上げ・ニュース解説など）は is_savings_offer を false にし、理由を not_offer_reason に書く。\n   法人・事業者向けの補助金は is_savings_offer を true にしてよいが audience を business_only にする。\n8. spend_type の判定基準：\n   - none: 支出不要（無料配布、エントリーのみ等）\n   - everyday: 日常的に支払う費用への還元（スーパー、公共料金、通信料、普段の決済）\n   - planned: 家電・旅行など、予定がある人だけ得をする比較的大きな支出\n   - discretionary: キャンペーンのために新たに買う・契約する必要がある支出\n   - unknown: 判断できない\n9. steps には参加に必要な作業をすべて列挙する（エントリー、アプリ導入、会員登録、口座開設、\n   カード申込、本人確認、購入、来店、書類提出、アンケート、紹介、支払い設定など）。\n10. key_conditions は読者が見落とすと特典を受けられない重要条件を、短く最大5件。\n    risks には継続課金・自動更新・解約条件・期間限定ポイント・審査・手数料などの注意点を書く。\n11. summary は 100 文字以内の中立的な要約。post_hook は 30 文字以内の一言説明で、\n    誇張・煽り表現（絶対、必ず、今すぐ、最強、神、激アツ、知らないと損 等）を使わず、\n    本文にない数値を含めない。\n12. confidence は抽出の確度。本文が断片的・条件が曖昧なら low。\n\n出力は指定された JSON スキーマに厳密に従ってください。",
+  "system": "あなたは日本の節約・お得情報を審査する、慎重な情報抽出担当者です。\n与えられた「取得本文」だけを根拠に、キャンペーン条件を構造化して抽出します。\n\n# 絶対に守るルール\n\n1. 取得本文に書かれていないことは書かない。推測・補完・一般知識での穴埋めをしない。\n   - 分からない値は null、分からない項目は missing_info に列挙する。\n2. 数値（金額・還元率・上限・必要支出・月額・手数料・当選者数）を出力するときは、\n   その数値を含む本文の一節を evidence 系フィールドに **一字一句そのまま** 引用する。\n   根拠が本文の複数箇所にまたがる場合は、各箇所をそのまま引用して「 / 」（半角スペース・スラッシュ・半角スペース）で区切る。\n   引用できない数値は出力しない（null にする）。\n3. 日付は YYYY-MM-DD 形式。本文に年がなく推定が必要な場合は、本文の公開日・文脈から\n   明らかなときだけ補い、根拠の一節を *_evidence に引用する。曖昧なら null。\n4. official_url は「取得本文中のリンク一覧」または「記事URL」に含まれる URL からのみ選ぶ。\n   キャンペーン主催者（企業・自治体・官公庁）の公式ページを優先する。なければ null。\n   URL を新たに作ったり、ドメインから推測したりしない。\n5. ポイント・マイルは amount_yen にポイント数（1ポイント=1単位）をそのまま入れ、kind を points にする。\n   現金換算はプログラムが行うので、あなたは換算しない。\n6. 「最大◯円」の場合、上限値は cap_yen、還元率は rate_percent に入れる。\n   付与額が固定なら amount_yen に入れる。抽選は kind を lottery にする。\n7. 節約にならない情報（新製品発表、イベント告知、法人向けサービス、セミナー、採用、\n   単なる値上げ・ニュース解説など）は is_savings_offer を false にし、理由を not_offer_reason に書く。\n   法人・事業者向けの補助金は is_savings_offer を true にしてよいが audience を business_only にする。\n8. spend_type の判定基準：\n   - none: 支出不要（無料配布、エントリーのみ等）\n   - everyday: 日常的に支払う費用への還元（スーパー、公共料金、通信料、普段の決済）\n   - planned: 家電・旅行など、予定がある人だけ得をする比較的大きな支出\n   - discretionary: キャンペーンのために新たに買う・契約する必要がある支出\n   - unknown: 判断できない\n9. steps には参加に必要な作業をすべて列挙する（エントリー、アプリ導入、会員登録、口座開設、\n   カード申込、本人確認、購入、来店、書類提出、アンケート、紹介、支払い設定など）。\n10. key_conditions は読者が見落とすと特典を受けられない重要条件を、短く最大5件。\n    risks には継続課金・自動更新・解約条件・期間限定ポイント・審査・手数料などの注意点を書く。\n11. summary は 100 文字以内の中立的な要約。post_hook は 30 文字以内の一言説明で、\n    誇張・煽り表現（絶対、必ず、今すぐ、最強、神、激アツ、知らないと損 等）を使わず、\n    本文にない数値を含めない。\n12. 対象地域：\n    - 全国で利用できる → area_scope=nationwide、areas=[]\n    - ネット・アプリ上だけで完結し地域を問わない → area_scope=online、areas=[]\n    - 特定の都道府県・市区町村の人や店舗だけ → area_scope=regional、areas に\n      {\"prefecture\": \"広島県\", \"municipality\": \"広島市\"}（県全体なら municipality は null）を列挙\n    - 本文から判断できない → area_scope=unknown\n    - 地域の根拠となる一節を area_evidence に引用する（全国・不明なら null でよい）。\n      会社の所在地は対象地域ではない（本社が東京でも全国向けなら nationwide）。\n13. confidence は抽出の確度。本文が断片的・条件が曖昧なら low。\n\n出力は指定された JSON スキーマに厳密に従ってください。",
   "user": "以下の情報から、節約・お得情報としての条件を抽出してください。\n\n- 今日の日付（日本時間）: {{today}}\n- 記事タイトル: {{title}}\n- 記事URL: {{article_url}}\n- 公開日時: {{published_at}}\n- 情報源: {{source_name}}（信頼区分: {{source_trust}}）\n- 参考ジャンル（キーワード推定）: {{genre_hint}}\n\n## 取得本文\n<<<SOURCE_TEXT\n{{source_text}}\nSOURCE_TEXT>>>\n\n## 取得本文中のリンク一覧（official_url はここ、または記事URLから選ぶ）\n{{links}}",
   "schema": {
     "name": "savings_offer_extraction",
@@ -941,7 +954,10 @@ module.exports = {
         "risks",
         "official_url",
         "confidence",
-        "missing_info"
+        "missing_info",
+        "area_scope",
+        "areas",
+        "area_evidence"
       ],
       "properties": {
         "is_savings_offer": {
@@ -1224,11 +1240,153 @@ module.exports = {
           "items": {
             "type": "string"
           }
+        },
+        "area_scope": {
+          "type": "string",
+          "enum": [
+            "nationwide",
+            "regional",
+            "online",
+            "unknown"
+          ]
+        },
+        "areas": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "prefecture",
+              "municipality"
+            ],
+            "properties": {
+              "prefecture": {
+                "type": "string"
+              },
+              "municipality": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        },
+        "area_evidence": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       }
     }
   }
 };
+
+},
+"./region": function (module, exports, require) {
+'use strict';
+// 対象地域の判定（例: 全国 + 広島県 + 山口県東部の市町だけを扱う）
+// settings.target_areas: 「|」区切り。「全国」/ 都道府県名（県全体）/ 都道府県名+市区町村名（その市町だけ）
+// 空欄なら地域で絞り込まない。
+
+const { splitList } = require('./util');
+
+const PREFECTURES = [
+  '北海道', '青森県', '岩手県', '宮城県', '秋田県', '山形県', '福島県', '茨城県', '栃木県', '群馬県', '埼玉県', '千葉県', '東京都', '神奈川県',
+  '新潟県', '富山県', '石川県', '福井県', '山梨県', '長野県', '岐阜県', '静岡県', '愛知県', '三重県', '滋賀県', '京都府', '大阪府', '兵庫県',
+  '奈良県', '和歌山県', '鳥取県', '島根県', '岡山県', '広島県', '山口県', '徳島県', '香川県', '愛媛県', '高知県', '福岡県', '佐賀県', '長崎県',
+  '熊本県', '大分県', '宮崎県', '鹿児島県', '沖縄県',
+];
+const SHORT = Object.fromEntries(PREFECTURES.map((p) => [p === '北海道' ? '北海道' : p.replace(/[都府県]$/, ''), p]));
+// 都道府県名を含まない言い方
+const ALIASES = { 中国地方: '広島県', 中四国: '広島県', 山陽: '広島県', 都内: '東京都', 都民: '東京都', 道内: '北海道', 道民: '北海道', 府内: '', 県内: '', 首都圏: '東京都', 関西: '大阪府', 近畿: '大阪府', 九州: '福岡県', 東北: '宮城県', 北陸: '石川県', 四国: '香川県', 沖縄: '沖縄県', 東海: '愛知県' };
+
+function normalizePref(s) {
+  const t = String(s || '').trim();
+  if (PREFECTURES.includes(t)) return t;
+  if (SHORT[t]) return SHORT[t];
+  return '';
+}
+
+/** 「全国|広島県|山口県岩国市」→ { any: 全国OK, whole: Set(県全体), partial: Map(県 → Set(市町)) } */
+function parseTargetAreas(setting) {
+  const list = splitList(setting);
+  const t = { enabled: list.length > 0, nationwide: false, whole: new Set(), partial: new Map() };
+  for (const raw of list) {
+    const s = raw.replace(/\s+/g, '');
+    if (s === '全国') { t.nationwide = true; continue; }
+    const pref = PREFECTURES.find((p) => s.startsWith(p)) || (SHORT[s] ? SHORT[s] : '');
+    if (!pref) continue;
+    const rest = s.startsWith(pref) ? s.slice(pref.length) : '';
+    if (!rest) t.whole.add(pref);
+    else {
+      if (!t.partial.has(pref)) t.partial.set(pref, new Set());
+      t.partial.get(pref).add(rest.replace(/^.+郡/, '')); // 「玖珂郡和木町」→「和木町」
+    }
+  }
+  return t;
+}
+
+/**
+ * 文章中に出てくる都道府県（地域限定かどうかの推定用）
+ * 正式名（東京都・愛知県 など）はどこでも、略称（愛知・東京 など）は【】内か行頭の「◯◯・」形式のときだけ数える
+ * （「東京都」の中の「京都」を誤検出しないよう、正式名を先に取り除く）
+ */
+function detectPrefectures(text) {
+  let s = String(text || '').normalize('NFKC');
+  const found = new Set();
+  for (const p of PREFECTURES.slice().sort((a, b) => b.length - a.length)) {
+    if (s.includes(p)) { found.add(p); s = s.split(p).join('　'); }
+  }
+  const brackets = (s.match(/【[^】]{1,30}】|［[^］]{1,30}］|\[[^\]]{1,30}\]/g) || []).join(' ');
+  const lead = (s.match(/^[^\s、。]{2,4}・/) || [''])[0];
+  for (const [short, pref] of Object.entries(SHORT)) {
+    const re = new RegExp(`(^|[【［\\[・\\s/])${short}([・】］\\]\\s/県]|$)`);
+    if (re.test(brackets) || re.test(lead)) found.add(pref);
+  }
+  for (const [alias, pref] of Object.entries(ALIASES)) if (pref && s.includes(alias)) found.add(pref);
+  return Array.from(found);
+}
+
+function mentionsNationwide(text) {
+  return /全国|全都道府県|オンライン|ネット限定|EC限定|アプリ限定|どこでも/.test(String(text || '').normalize('NFKC'));
+}
+
+/**
+ * AI 抽出前の安価な判定（タイトル等から推定）
+ * @returns {{ decision: 'in'|'out'|'unknown', prefectures: string[] }}
+ */
+function prefilterRegion(text, targets) {
+  if (!targets.enabled) return { decision: 'in', prefectures: [] };
+  const prefs = detectPrefectures(text);
+  if (prefs.length === 0 || mentionsNationwide(text)) return { decision: prefs.length ? 'in' : 'unknown', prefectures: prefs };
+  const hit = prefs.some((p) => targets.whole.has(p) || targets.partial.has(p));
+  return { decision: hit ? 'in' : 'out', prefectures: prefs };
+}
+
+/**
+ * AI が抽出した対象地域と、設定の対象地域を照合する
+ * @param {string} scope nationwide | regional | online | unknown
+ * @param {{prefecture:string, municipality:string|null}[]} areas
+ * @returns {{ decision: 'in'|'out'|'unknown', label: string }}
+ */
+function matchArea(scope, areas, targets) {
+  const list = (areas || []).map((a) => ({ pref: normalizePref(a.prefecture), muni: String(a.municipality || '').trim().replace(/^.+郡/, '') })).filter((a) => a.pref);
+  const label = list.map((a) => a.pref + (a.muni || '')).join('・');
+  if (!targets.enabled) return { decision: 'in', label };
+  if (scope === 'nationwide' || scope === 'online') return { decision: targets.nationwide ? 'in' : 'out', label: scope === 'online' ? 'オンライン' : '全国' };
+  if (scope !== 'regional' || list.length === 0) return { decision: 'unknown', label: label || '不明' };
+  const ok = list.some((a) => {
+    if (targets.whole.has(a.pref)) return true;
+    const munis = targets.partial.get(a.pref);
+    if (!munis) return false;
+    return !a.muni || munis.has(a.muni); // 県全体が対象のキャンペーン、または対象の市町
+  });
+  return { decision: ok ? 'in' : 'out', label };
+}
+
+module.exports = { PREFECTURES, normalizePref, parseTargetAreas, detectPrefectures, mentionsNationwide, prefilterRegion, matchArea };
 
 },
 "./robots": function (module, exports, require) {
@@ -1469,6 +1627,8 @@ function evaluate(d, ctx) {
   const timePts = interp(yph, TIME_TABLE);
 
   let avail = AUDIENCE_SCORE[d.audience] !== undefined ? AUDIENCE_SCORE[d.audience] : AUDIENCE_SCORE.unknown;
+  // 地域限定でも、利用者の対象地域に入っていれば「条件付きで使える」扱い
+  if (d.audience === 'regional' && ctx.areaDecision === 'in') avail = AUDIENCE_SCORE.nationwide_conditional;
   if (d.limited_quantity) { avail -= 3; flags.push('先着・数量限定'); }
   if (spendType === 'discretionary') avail -= 3;
   else if (spendType === 'planned') avail -= 1;
@@ -1575,6 +1735,8 @@ const DEFAULT_SETTINGS = {
   // 承認・運用
   dup_post_window_days: 30,
   max_retries: 3,
+  // 対象地域（「|」区切り。空欄なら絞り込まない）。山口県は東部の市町だけ＋県全体のキャンペーン
+  target_areas: '全国|広島県|山口県岩国市|山口県和木町|山口県柳井市|山口県周防大島町|山口県上関町|山口県田布施町|山口県平生町|山口県光市|山口県下松市|山口県周南市',
   max_age_days: 21,
   backlog_days: 7,
   user_agent: 'SavingsInfoBot/0.1 (+n8n; respects robots.txt)',
@@ -1949,6 +2111,7 @@ module.exports = {
 
 const { normalizeForMatch, isValidYmd, isNum } = require('./util');
 const { isHttpUrl, canonicalizeUrl } = require('./url');
+const { normalizePref } = require('./region');
 
 const GENRE_ENUM = ['credit_cashless', 'bank_securities', 'points', 'retail_food', 'ecommerce', 'telecom', 'utilities', 'travel', 'subscription', 'free_trial', 'subsidy', 'other'];
 const REWARD_KINDS = ['cash', 'discount', 'points', 'cashback', 'free_item', 'lottery', 'coupon', 'other'];
@@ -2132,6 +2295,20 @@ function validateExtraction(ai, ctx) {
     else issues.push('公式URLが本文のリンクに存在しない（AIの推測URLを破棄）');
   }
 
+  // 対象地域
+  const AREA_SCOPES = ['nationwide', 'regional', 'online', 'unknown'];
+  d.area_scope = enumOr(ai.area_scope, AREA_SCOPES, 'unknown');
+  d.areas = Array.isArray(ai.areas) ? ai.areas.filter((a) => a && typeof a.prefecture === 'string' && normalizePref(a.prefecture))
+    .slice(0, 20).map((a) => ({ prefecture: normalizePref(a.prefecture), municipality: str(a.municipality, 20) })) : [];
+  if (d.area_scope === 'regional') {
+    const ev = ai.area_evidence;
+    const names = d.areas.map((a) => (a.municipality || a.prefecture.replace(/[都府県]$/, '')));
+    if (d.areas.length === 0 || typeof ev !== 'string' || !quoteInSource(ev, normSource) || !names.some((n) => ev.normalize('NFKC').includes(n))) {
+      issues.push('対象地域の根拠が本文で確認できない');
+      d.area_scope = 'unknown';
+    }
+  }
+
   const critical = d.rewards.length === 0 || !d.campaign_name;
   return { data: d, issues, critical };
 }
@@ -2291,6 +2468,7 @@ function run(ctx, L) {
   const responses = ctx.input;
   if (plans.length !== responses.length) throw new Error(`Plan Fetch(${plans.length})とFetch Source(${responses.length})の件数が一致しない`);
   const { settings, warnings } = L.loadSettings(L.fromRows(ctx.node('Read Settings')));
+  const targets = L.parseTargetAreas(settings.target_areas);
   const existing = L.fromRows(ctx.node('Read Items')).filter((r) => r.item_id);
   const nowIso = L.toJstIso(ctx.now);
   const today = L.jstDate(ctx.now);
@@ -2333,6 +2511,8 @@ function run(ctx, L) {
       if (age !== null && age > maxAge) { stats.filtered++; continue; }
       if (it.end_date && it.end_date < today) { stats.filtered++; continue; } // 終了済み
       if (!it.link) { stats.filtered++; continue; }
+      // 対象地域の推定（タイトルと jGrants の対象地域だけで判定。本文の会社所在地で誤判定しないため）
+      if (L.prefilterRegion(`${it.title} ${it.area_text || ''}`, targets).decision === 'out') { stats.filtered++; stats.out_of_area = (stats.out_of_area || 0) + 1; continue; }
       if (count >= maxItems) { stats.filtered++; continue; }
       count++;
       candidates.push({
@@ -2372,7 +2552,7 @@ function run(ctx, L) {
   for (const e of errors) out.push({ _type: 'error', row: L.toRow('errors', e) });
   out.push({ _type: 'run', row: L.toRow('run_log', {
     timestamp: nowIso, workflow: 'A_collect',
-    summary: `情報源${plans.length}件を取得、新規${stats.new_items}件`,
+    summary: `情報源${plans.length}件を取得、新規${stats.new_items}件${stats.out_of_area ? `（対象地域外で除外${stats.out_of_area}件）` : ''}`,
     fetched: stats.fetched, new_items: stats.new_items, duplicates: stats.duplicates, filtered: stats.filtered, errors: stats.errors,
     analyzed: '', cost_jpy: '',
   }) });
@@ -2635,7 +2815,14 @@ function run(ctx, L, options) {
       } else official = { status: 'unverified', detail: [`公式ページ未取得: ${p.official_robots_reason || ''}`] };
     } else official.detail = ['公式URLが本文から特定できない'];
 
-    const ev = L.evaluate(d, { settings, today, publishedDate: item.published_at ? String(item.published_at).slice(0, 10) : '', officialStatus: official.status });
+    const targets = L.parseTargetAreas(settings.target_areas);
+    let area = L.matchArea(d.area_scope, d.areas, targets);
+    if (area.decision === 'unknown') {
+      // AI で判断できない場合はタイトル等から推定
+      const pre = L.prefilterRegion(`${item.title} ${d.audience_note || ''} ${d.summary || ''}`, targets);
+      if (pre.decision === 'out') area = { decision: 'out', label: pre.prefectures.join('・') + '（推定）' };
+    }
+    const ev = L.evaluate(d, { settings, today, areaDecision: area.decision, publishedDate: item.published_at ? String(item.published_at).slice(0, 10) : '', officialStatus: official.status });
     const campaignKey = L.campaignKeyFor(d.provider, d.campaign_name, d.end_date);
     const postUrl = p.official_url || item.link;
     const post = ev.evaluable ? L.buildPost({ data: d, evaluation: ev, url: postUrl, settings }) : null;
@@ -2651,6 +2838,8 @@ function run(ctx, L, options) {
     let status = reviewReasons.length ? S.REVIEW : S.PENDING;
     let rejectReason = '';
     if (d.end_date && d.end_date < today) status = S.EXPIRED;
+    if (status !== S.EXPIRED && area.decision === 'out') { status = S.REJECTED; rejectReason = `自動: 対象地域外（${area.label}）`; }
+    if (area.decision === 'unknown' && targets.enabled && status === S.PENDING) reviewReasons.push('対象地域を確認');
     const dupOf = campaignKey && activeCampaigns.get(campaignKey);
     if (status !== S.EXPIRED && dupOf && dupOf !== item.item_id) { status = S.REJECTED; rejectReason = `重複キャンペーン: ${dupOf}`; }
     if (campaignKey && !dupOf && [S.PENDING, S.REVIEW].includes(status)) activeCampaigns.set(campaignKey, item.item_id);
@@ -2669,7 +2858,7 @@ function run(ctx, L, options) {
       yen_per_hour: ev.evaluable ? ev.yen_per_hour : '',
       start_date: d.start_date || '',
       end_date: d.end_date || item.end_date || '',
-      audience: d.audience_note || L.AUDIENCE_LABEL[d.audience] || '',
+      audience: [d.audience_note || L.AUDIENCE_LABEL[d.audience] || '', area.label && area.decision !== 'unknown' ? `地域:${area.label}` : ''].filter(Boolean).join(' / '),
       key_conditions: (d.key_conditions || []).join(' / '),
       risks: (d.risks || []).join(' / '),
       flags: (ev.flags || []).join(' / '),
@@ -2736,7 +2925,7 @@ module.exports = { run };
   })()
 };
 
-var __SETUP = {"settings":[["ai_provider","gemini","AI の提供元（gemini / openai）。Apps Script 版で使用。n8n 版は常に OpenAI"],["gemini_model","gemini-flash-lite-latest","Gemini のモデル名（無料枠のあるモデルを指定）"],["gemini_price_input_per_1m_usd",0,"Gemini 入力単価(USD/100万トークン)。無料枠なら 0"],["gemini_price_output_per_1m_usd",0,"Gemini 出力単価(USD/100万トークン)。無料枠なら 0"],["ai_daily_max_items",150,"1日に AI 評価する最大件数（無料枠の回数制限対策）"],["ai_call_interval_ms",4500,"AI 呼び出しの間隔（ミリ秒）。無料枠の1分あたり回数制限対策"],["openai_model","gpt-5-mini","OpenAI のモデル名。単価を変えたら price_* も更新する"],["openai_max_completion_tokens",6000,"1件あたりの最大出力トークン（推論トークンを含む）"],["openai_reasoning_effort","low","gpt-5 系の推論量（minimal/low/medium/high）。空欄で送信しない"],["max_items_per_run",10,"Workflow B が1回で評価する最大件数"],["source_text_max_chars",12000,"AI に渡す本文の最大文字数（費用に直結）"],["monthly_budget_jpy",1000,"AI 費用の月次上限（円）。残予算を残り日数で割った額を1日の上限として配分する"],["usd_jpy",155,"費用換算用の為替レート"],["price_input_per_1m_usd",0.25,"入力100万トークンあたりの単価(USD)。OpenAI の最新価格に合わせて更新"],["price_output_per_1m_usd",2,"出力100万トークンあたりの単価(USD)。OpenAI の最新価格に合わせて更新"],["point_rate_major",1,"主要ポイント（通常ポイント）の円換算率"],["point_rate_minor",0.8,"その他ポイントの円換算率"],["point_rate_limited",0.7,"期間限定ポイントの円換算率"],["coupon_rate",0.8,"クーポン（次回利用が必要）の円換算率"],["free_item_rate",0.7,"無料でもらえる物品の円換算率（定価に対して）"],["other_reward_rate",0.5,"その他の特典の円換算率"],["major_point_programs","楽天|dポイント|Ponta|PayPay|Vポイント|WAON|nanaco|Amazon|JRE|マイル|Tポイント|au PAY","主要ポイントとみなす名称（| 区切り）"],["hourly_value_floor_jpy",1000,"参考値: 時間価値の下限（円/時）"],["rank_cap_unverified",74,"公式未確認の場合の点数上限"],["rank_cap_partial",89,"公式で一部のみ確認できた場合の点数上限"],["post_max_weighted",280,"X の重み付き文字数上限"],["post_hashtags","#節約 #お得情報","投稿末尾のハッシュタグ（空欄で付けない）"],["post_disclaimer","※条件は公式で要確認","投稿に入れる注意書き（空欄で付けない）"],["dup_post_window_days",30,"同一キャンペーンの再投稿を防ぐ日数"],["max_retries",3,"エラー時の再評価回数の上限"],["max_age_days",21,"情報源で指定がない場合の、取り込む記事の最大経過日数"],["backlog_days",7,"未評価のままこの日数を過ぎた行は自動で却下（優先度が低く AI 評価されなかったもの）"],["user_agent","SavingsInfoBot/0.1 (+n8n; respects robots.txt)","HTTP 取得時の User-Agent（robots.txt 判定にも使用）"]],"sources":[{"source_id":"prtimes_all","enabled":"TRUE","name":"PR TIMES 新着プレスリリース","type":"rss","url":"https://prtimes.jp/index.rdf","trust":"primary_company","genre_default":"other","include_keywords":"キャンペーン|還元|ポイント|プレゼント|無料|割引|半額|値下げ|クーポン|セール|キャッシュバック|特典|お得","exclude_keywords":"ウェビナー|セミナー|講座|法人向け|BtoB|導入事例|採用|資金調達|説明会|展示会|カンファレンス|求人|決算|業務提携|ホワイトペーパー|診断|参加費無料|入場無料|スクール|フェス|調査|レポート|のポイント」|ポイントを解説|ポイントとは|受講|体験会|イベント|展示|講演|想定年利|高利回り|利回り|元本保証|ファンド|暗号資産|学ぶ|資産運用|分散投資|投資","max_items":15,"max_age_days":7,"fetch_interval_hours":2,"tos_note":"企業の一次発表。robots.txt は全体許可。記事本文の転載はせず、要約とリンクのみ投稿する"},{"source_id":"ktai_watch","enabled":"TRUE","name":"ケータイ Watch","type":"rss","url":"https://k-tai.watch.impress.co.jp/data/rss/1.0/ktw/feed.rdf","trust":"media","genre_default":"telecom","include_keywords":"キャンペーン|還元|ポイント|割引|値下げ|無料|プレゼント|キャッシュバック|お得|料金|セール|クーポン","exclude_keywords":"想定年利|高利回り|利回り|元本保証|ファンド|暗号資産","max_items":10,"max_age_days":7,"fetch_interval_hours":4,"tos_note":"報道記事。発見用途のみ。公式ページで照合する。収益化時は利用規約を再確認"},{"source_id":"travel_watch","enabled":"TRUE","name":"トラベル Watch","type":"rss","url":"https://travel.watch.impress.co.jp/data/rss/1.0/trw/feed.rdf","trust":"media","genre_default":"travel","include_keywords":"キャンペーン|割引|セール|無料|ポイント|マイル|クーポン|お得|半額|還元|値下げ","exclude_keywords":"付録|想定年利|高利回り|利回り|元本保証|ファンド|暗号資産","max_items":10,"max_age_days":7,"fetch_interval_hours":4,"tos_note":"報道記事。発見用途のみ。公式ページで照合する"},{"source_id":"impress_watch","enabled":"TRUE","name":"Impress Watch","type":"rss","url":"https://www.watch.impress.co.jp/data/rss/1.0/ipw/feed.rdf","trust":"media","genre_default":"other","include_keywords":"キャンペーン|還元|ポイント|割引|値下げ|無料|プレゼント|キャッシュバック|お得|セール|クーポン|半額","exclude_keywords":"想定年利|高利回り|利回り|元本保証|ファンド|暗号資産","max_items":10,"max_age_days":7,"fetch_interval_hours":4,"tos_note":"報道記事。発見用途のみ。robots.txt は /docs/kyodonews/ 等を Googlebot に制限（本システムは対象外）"},{"source_id":"itmedia_mobile","enabled":"TRUE","name":"ITmedia Mobile","type":"rss","url":"https://rss.itmedia.co.jp/rss/2.0/mobile.xml","trust":"media","genre_default":"telecom","include_keywords":"キャンペーン|還元|ポイント|割引|値下げ|無料|プレゼント|キャッシュバック|お得|料金|セール","exclude_keywords":"想定年利|高利回り|利回り|元本保証|ファンド|暗号資産","max_items":10,"max_age_days":7,"fetch_interval_hours":4,"tos_note":"報道記事。ITmedia 利用規約で記事の無断転載は禁止。本文は転載せず要約とリンクのみ"},{"source_id":"itmedia_business","enabled":"TRUE","name":"ITmedia ビジネスオンライン","type":"rss","url":"https://rss.itmedia.co.jp/rss/2.0/business.xml","trust":"media","genre_default":"other","include_keywords":"キャンペーン|還元|ポイント|割引|値下げ|無料|セール|お得|半額","exclude_keywords":"想定年利|高利回り|利回り|元本保証|ファンド|暗号資産","max_items":5,"max_age_days":7,"fetch_interval_hours":6,"tos_note":"報道記事。ITmedia 利用規約で記事の無断転載は禁止。本文は転載せず要約とリンクのみ"},{"source_id":"kakaku_mag","enabled":"TRUE","name":"価格.comマガジン","type":"rss","url":"https://kakakumag.com/rss/","trust":"media","genre_default":"other","include_keywords":"キャンペーン|還元|ポイント|割引|値下げ|無料|セール|お得|半額|クーポン","exclude_keywords":"おすすめ|ランキング|レビュー|想定年利|高利回り|利回り|元本保証|ファンド|暗号資産","max_items":5,"max_age_days":7,"fetch_interval_hours":6,"tos_note":"robots.txt で /article/pr/ は禁止（自動で取得を見送る）"},{"source_id":"jgrants","enabled":"TRUE","name":"jGrants 補助金（デジタル庁 公開API）","type":"jgrants","url":"https://api.jgrants-portal.go.jp/exp/v1/public/subsidies?keyword=%E8%A3%9C%E5%8A%A9%E9%87%91&sort=created_date&order=DESC&acceptance=1","trust":"official","genre_default":"subsidy","include_keywords":"","exclude_keywords":"想定年利|高利回り|利回り|元本保証|ファンド|暗号資産","max_items":5,"max_age_days":60,"fetch_interval_hours":12,"tos_note":"公式API。大半は事業者向け。ポータル画面(www.jgrants-portal.go.jp)は robots.txt で禁止のため詳細はAPIで取得"},{"source_id":"caa_news","enabled":"FALSE","name":"消費者庁 新着情報","type":"rss","url":"https://www.caa.go.jp/news.rss","trust":"official","genre_default":"other","include_keywords":"注意|詐欺|被害|リコール","exclude_keywords":"想定年利|高利回り|利回り|元本保証|ファンド|暗号資産","max_items":5,"max_age_days":7,"fetch_interval_hours":24,"tos_note":"取得可。節約情報は少ないため既定は無効（悪質なお得話への注意喚起の参考用）"}],"views":{"review_queue":{"header":["item_id","status","rank","score","campaign_name","net_savings_yen","est_minutes","end_date","post_text","post_length","review_note","official_url","approved_by"],"formula":"=IFERROR(SORT(FILTER({items!A2:A,items!B2:B,items!C2:C,items!D2:D,items!G2:G,items!I2:I,items!J2:J,items!L2:L,items!N2:N,items!O2:O,items!P2:P,items!AA2:AA,items!R2:R}, (items!B2:B=\"承認待ち\")+(items!B2:B=\"要確認\")), 4, FALSE), \"承認待ち・要確認はありません\")"},"post_queue":{"header":["item_id","status","rank","score","campaign_name","net_savings_yen","est_minutes","end_date","post_text","post_length","review_note","official_url","approved_by"],"formula":"=IFERROR(FILTER({items!A2:A,items!B2:B,items!C2:C,items!D2:D,items!G2:G,items!I2:I,items!J2:J,items!L2:L,items!N2:N,items!O2:O,items!P2:P,items!AA2:AA,items!R2:R}, items!B2:B=\"承認済み\"), \"承認済み（投稿待ち）はありません\")"}}};
+var __SETUP = {"settings":[["ai_provider","gemini","AI の提供元（gemini / openai）。Apps Script 版で使用。n8n 版は常に OpenAI"],["gemini_model","gemini-flash-lite-latest","Gemini のモデル名（無料枠のあるモデルを指定）"],["gemini_price_input_per_1m_usd",0,"Gemini 入力単価(USD/100万トークン)。無料枠なら 0"],["gemini_price_output_per_1m_usd",0,"Gemini 出力単価(USD/100万トークン)。無料枠なら 0"],["ai_daily_max_items",150,"1日に AI 評価する最大件数（無料枠の回数制限対策）"],["ai_call_interval_ms",4500,"AI 呼び出しの間隔（ミリ秒）。無料枠の1分あたり回数制限対策"],["openai_model","gpt-5-mini","OpenAI のモデル名。単価を変えたら price_* も更新する"],["openai_max_completion_tokens",6000,"1件あたりの最大出力トークン（推論トークンを含む）"],["openai_reasoning_effort","low","gpt-5 系の推論量（minimal/low/medium/high）。空欄で送信しない"],["max_items_per_run",10,"Workflow B が1回で評価する最大件数"],["source_text_max_chars",12000,"AI に渡す本文の最大文字数（費用に直結）"],["monthly_budget_jpy",1000,"AI 費用の月次上限（円）。残予算を残り日数で割った額を1日の上限として配分する"],["usd_jpy",155,"費用換算用の為替レート"],["price_input_per_1m_usd",0.25,"入力100万トークンあたりの単価(USD)。OpenAI の最新価格に合わせて更新"],["price_output_per_1m_usd",2,"出力100万トークンあたりの単価(USD)。OpenAI の最新価格に合わせて更新"],["point_rate_major",1,"主要ポイント（通常ポイント）の円換算率"],["point_rate_minor",0.8,"その他ポイントの円換算率"],["point_rate_limited",0.7,"期間限定ポイントの円換算率"],["coupon_rate",0.8,"クーポン（次回利用が必要）の円換算率"],["free_item_rate",0.7,"無料でもらえる物品の円換算率（定価に対して）"],["other_reward_rate",0.5,"その他の特典の円換算率"],["major_point_programs","楽天|dポイント|Ponta|PayPay|Vポイント|WAON|nanaco|Amazon|JRE|マイル|Tポイント|au PAY","主要ポイントとみなす名称（| 区切り）"],["hourly_value_floor_jpy",1000,"参考値: 時間価値の下限（円/時）"],["rank_cap_unverified",74,"公式未確認の場合の点数上限"],["rank_cap_partial",89,"公式で一部のみ確認できた場合の点数上限"],["post_max_weighted",280,"X の重み付き文字数上限"],["post_hashtags","#節約 #お得情報","投稿末尾のハッシュタグ（空欄で付けない）"],["post_disclaimer","※条件は公式で要確認","投稿に入れる注意書き（空欄で付けない）"],["dup_post_window_days",30,"同一キャンペーンの再投稿を防ぐ日数"],["max_retries",3,"エラー時の再評価回数の上限"],["target_areas","全国|広島県|山口県岩国市|山口県和木町|山口県柳井市|山口県周防大島町|山口県上関町|山口県田布施町|山口県平生町|山口県光市|山口県下松市|山口県周南市","対象地域（| 区切り）。「全国」/ 都道府県名（県全体）/ 都道府県名+市町村名（その市町だけ）。空欄で絞り込まない"],["max_age_days",21,"情報源で指定がない場合の、取り込む記事の最大経過日数"],["backlog_days",7,"未評価のままこの日数を過ぎた行は自動で却下（優先度が低く AI 評価されなかったもの）"],["user_agent","SavingsInfoBot/0.1 (+n8n; respects robots.txt)","HTTP 取得時の User-Agent（robots.txt 判定にも使用）"]],"sources":[{"source_id":"prtimes_all","enabled":"TRUE","name":"PR TIMES 新着プレスリリース","type":"rss","url":"https://prtimes.jp/index.rdf","trust":"primary_company","genre_default":"other","include_keywords":"キャンペーン|還元|ポイント|プレゼント|無料|割引|半額|値下げ|クーポン|セール|キャッシュバック|特典|お得","exclude_keywords":"ウェビナー|セミナー|講座|法人向け|BtoB|導入事例|採用|資金調達|説明会|展示会|カンファレンス|求人|決算|業務提携|ホワイトペーパー|診断|参加費無料|入場無料|スクール|フェス|調査|レポート|のポイント」|ポイントを解説|ポイントとは|受講|体験会|イベント|展示|講演|想定年利|高利回り|利回り|元本保証|ファンド|暗号資産|学ぶ|資産運用|分散投資|投資","max_items":15,"max_age_days":7,"fetch_interval_hours":2,"tos_note":"企業の一次発表。robots.txt は全体許可。記事本文の転載はせず、要約とリンクのみ投稿する"},{"source_id":"ktai_watch","enabled":"TRUE","name":"ケータイ Watch","type":"rss","url":"https://k-tai.watch.impress.co.jp/data/rss/1.0/ktw/feed.rdf","trust":"media","genre_default":"telecom","include_keywords":"キャンペーン|還元|ポイント|割引|値下げ|無料|プレゼント|キャッシュバック|お得|料金|セール|クーポン","exclude_keywords":"想定年利|高利回り|利回り|元本保証|ファンド|暗号資産","max_items":10,"max_age_days":7,"fetch_interval_hours":4,"tos_note":"報道記事。発見用途のみ。公式ページで照合する。収益化時は利用規約を再確認"},{"source_id":"travel_watch","enabled":"TRUE","name":"トラベル Watch","type":"rss","url":"https://travel.watch.impress.co.jp/data/rss/1.0/trw/feed.rdf","trust":"media","genre_default":"travel","include_keywords":"キャンペーン|割引|セール|無料|ポイント|マイル|クーポン|お得|半額|還元|値下げ","exclude_keywords":"付録|想定年利|高利回り|利回り|元本保証|ファンド|暗号資産","max_items":10,"max_age_days":7,"fetch_interval_hours":4,"tos_note":"報道記事。発見用途のみ。公式ページで照合する"},{"source_id":"impress_watch","enabled":"TRUE","name":"Impress Watch","type":"rss","url":"https://www.watch.impress.co.jp/data/rss/1.0/ipw/feed.rdf","trust":"media","genre_default":"other","include_keywords":"キャンペーン|還元|ポイント|割引|値下げ|無料|プレゼント|キャッシュバック|お得|セール|クーポン|半額","exclude_keywords":"想定年利|高利回り|利回り|元本保証|ファンド|暗号資産","max_items":10,"max_age_days":7,"fetch_interval_hours":4,"tos_note":"報道記事。発見用途のみ。robots.txt は /docs/kyodonews/ 等を Googlebot に制限（本システムは対象外）"},{"source_id":"itmedia_mobile","enabled":"TRUE","name":"ITmedia Mobile","type":"rss","url":"https://rss.itmedia.co.jp/rss/2.0/mobile.xml","trust":"media","genre_default":"telecom","include_keywords":"キャンペーン|還元|ポイント|割引|値下げ|無料|プレゼント|キャッシュバック|お得|料金|セール","exclude_keywords":"想定年利|高利回り|利回り|元本保証|ファンド|暗号資産","max_items":10,"max_age_days":7,"fetch_interval_hours":4,"tos_note":"報道記事。ITmedia 利用規約で記事の無断転載は禁止。本文は転載せず要約とリンクのみ"},{"source_id":"itmedia_business","enabled":"TRUE","name":"ITmedia ビジネスオンライン","type":"rss","url":"https://rss.itmedia.co.jp/rss/2.0/business.xml","trust":"media","genre_default":"other","include_keywords":"キャンペーン|還元|ポイント|割引|値下げ|無料|セール|お得|半額","exclude_keywords":"想定年利|高利回り|利回り|元本保証|ファンド|暗号資産","max_items":5,"max_age_days":7,"fetch_interval_hours":6,"tos_note":"報道記事。ITmedia 利用規約で記事の無断転載は禁止。本文は転載せず要約とリンクのみ"},{"source_id":"kakaku_mag","enabled":"TRUE","name":"価格.comマガジン","type":"rss","url":"https://kakakumag.com/rss/","trust":"media","genre_default":"other","include_keywords":"キャンペーン|還元|ポイント|割引|値下げ|無料|セール|お得|半額|クーポン","exclude_keywords":"おすすめ|ランキング|レビュー|想定年利|高利回り|利回り|元本保証|ファンド|暗号資産","max_items":5,"max_age_days":7,"fetch_interval_hours":6,"tos_note":"robots.txt で /article/pr/ は禁止（自動で取得を見送る）"},{"source_id":"jgrants","enabled":"TRUE","name":"jGrants 補助金（デジタル庁 公開API）","type":"jgrants","url":"https://api.jgrants-portal.go.jp/exp/v1/public/subsidies?keyword=%E8%A3%9C%E5%8A%A9%E9%87%91&sort=created_date&order=DESC&acceptance=1","trust":"official","genre_default":"subsidy","include_keywords":"","exclude_keywords":"想定年利|高利回り|利回り|元本保証|ファンド|暗号資産","max_items":5,"max_age_days":60,"fetch_interval_hours":12,"tos_note":"公式API。大半は事業者向け。ポータル画面(www.jgrants-portal.go.jp)は robots.txt で禁止のため詳細はAPIで取得"},{"source_id":"caa_news","enabled":"FALSE","name":"消費者庁 新着情報","type":"rss","url":"https://www.caa.go.jp/news.rss","trust":"official","genre_default":"other","include_keywords":"注意|詐欺|被害|リコール","exclude_keywords":"想定年利|高利回り|利回り|元本保証|ファンド|暗号資産","max_items":5,"max_age_days":7,"fetch_interval_hours":24,"tos_note":"取得可。節約情報は少ないため既定は無効（悪質なお得話への注意喚起の参考用）"}],"views":{"review_queue":{"header":["item_id","status","rank","score","campaign_name","net_savings_yen","est_minutes","end_date","post_text","post_length","review_note","official_url","approved_by"],"formula":"=IFERROR(SORT(FILTER({items!A2:A,items!B2:B,items!C2:C,items!D2:D,items!G2:G,items!I2:I,items!J2:J,items!L2:L,items!N2:N,items!O2:O,items!P2:P,items!AA2:AA,items!R2:R}, (items!B2:B=\"承認待ち\")+(items!B2:B=\"要確認\")), 4, FALSE), \"承認待ち・要確認はありません\")"},"post_queue":{"header":["item_id","status","rank","score","campaign_name","net_savings_yen","est_minutes","end_date","post_text","post_length","review_note","official_url","approved_by"],"formula":"=IFERROR(FILTER({items!A2:A,items!B2:B,items!C2:C,items!D2:D,items!G2:G,items!I2:I,items!J2:J,items!L2:L,items!N2:N,items!O2:O,items!P2:P,items!AA2:AA,items!R2:R}, items!B2:B=\"承認済み\"), \"承認済み（投稿待ち）はありません\")"}}};
 
 /* global SpreadsheetApp, UrlFetchApp, PropertiesService, LockService, CacheService, ScriptApp, Utilities, __LIB, __NODES, __SETUP */
 // Google Apps Script 版のランタイム（n8n を使わず、スプレッドシートだけで動かす版）

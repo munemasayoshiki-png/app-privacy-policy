@@ -114,3 +114,17 @@ test('滞留: 未評価のまま backlog_days を過ぎた行は自動で却下'
   assert.match(find(res, 'old').reject_reason, /未評価のまま/);
   assert.equal(find(res, 'new'), undefined);
 });
+
+test('地域: 地域判定の導入前に評価された東京向けの行は自動で却下', () => {
+  const res = L.manageItems([
+    row({ item_id: 'tokyo', status: '承認待ち', title: '東京都の子育て世帯にポイント付与', audience: '都内在住の人' }),
+    row({ item_id: 'hiro', status: '承認待ち', title: '広島県のプレミアム商品券', audience: '' }),
+    row({ item_id: 'nat', status: '承認待ち', title: 'ドコモ、dポイント還元', audience: 'dカード会員' }),
+    row({ item_id: 'done', status: '承認待ち', title: '東京都の企業のキャンペーン', audience: 'dカード会員 / 地域:全国' }),
+  ], ctx);
+  assert.equal(find(res, 'tokyo').status, '却下');
+  assert.match(find(res, 'tokyo').reject_reason, /対象地域外/);
+  assert.equal(find(res, 'hiro'), undefined);
+  assert.equal(find(res, 'nat'), undefined);
+  assert.equal(find(res, 'done'), undefined, 'AI で地域判定済みの行は推定で上書きしない');
+});

@@ -116,6 +116,7 @@ function parseJgrants(text) {
       description: parts.join(' / '),
       published_at: start ? toJstIso(start) : '',
       end_date: end ? toJstIso(end).slice(0, 10) : '',
+      area_text: String(r.target_area_search || ''),
       guid: `jgrants:${r.id || r.name || r.title}`,
       categories: ['補助金'],
     };

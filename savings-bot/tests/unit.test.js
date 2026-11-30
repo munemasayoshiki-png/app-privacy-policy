@@ -38,7 +38,8 @@ test('フィード: RSS2 / RSS1.0 / Atom / jGrants を解析できる', () => {
   assert.equal(at.items[0].link, 'https://www.example.go.jp/press/3001.html');
 
   const jg = L.parseJgrants(F.jgrants());
-  assert.equal(jg.items.length, 2);
+  assert.equal(jg.items.length, 3);
+  assert.equal(jg.items[0].area_text, '広島県');
   assert.match(jg.items[0].link, /jgrants-portal\.go\.jp\/subsidy\//);
   assert.match(jg.items[0].fetch_url, /api\.jgrants-portal\.go\.jp/);
   assert.ok(jg.items[0].end_date);
@@ -409,4 +410,69 @@ test('Gemini 無料枠: 費用0円、1日の件数上限で制限', () => {
   assert.equal(L.budgetAllowance(today, '2026-11', g, '2026-11-30').max_items, 1);
   assert.equal(L.budgetAllowance(today.concat(today), '2026-11', g, '2026-11-30').max_items, 0);
   assert.equal(L.budgetAllowance([], '2026-11', Object.assign({}, g, { monthly_budget_jpy: 0 }), '2026-11-30').max_items, 0, '予算0円なら停止');
+});
+
+// ---------- 対象地域 ----------
+const TARGETS = L.parseTargetAreas(L.DEFAULT_SETTINGS.target_areas);
+
+test('地域: 設定の解析（全国・県全体・県内の一部市町）', () => {
+  assert.equal(TARGETS.nationwide, true);
+  assert.ok(TARGETS.whole.has('広島県'));
+  assert.ok(!TARGETS.whole.has('山口県'));
+  assert.ok(TARGETS.partial.get('山口県').has('岩国市'));
+  assert.ok(TARGETS.partial.get('山口県').has('周南市'));
+  assert.ok(!TARGETS.partial.get('山口県').has('下関市'));
+  assert.equal(L.parseTargetAreas('').enabled, false);
+  assert.ok(L.parseTargetAreas('山口県玖珂郡和木町').partial.get('山口県').has('和木町'));
+});
+
+test('地域: 見出しから都道府県を推定（東京都の中の京都を誤検出しない）', () => {
+  assert.deepEqual(L.detectPrefectures('東京都で使えるクーポン'), ['東京都']);
+  assert.deepEqual(L.detectPrefectures('【愛知・一宮】年末限定の特典'), ['愛知県']);
+  assert.deepEqual(L.detectPrefectures('【11月29日・30日限定】東京・足立のイベント'), []);
+  assert.ok(L.detectPrefectures('都内の対象店舗で20%還元').includes('東京都'));
+  assert.deepEqual(L.detectPrefectures('PayPayで最大20%戻ってくる'), []);
+  assert.deepEqual(L.detectPrefectures('京都府の宿泊割'), ['京都府']);
+});
+
+test('地域: 収集時の推定（対象外の県だけなら除外、全国・不明・対象県は残す）', () => {
+  assert.equal(L.prefilterRegion('東京都の子育て世帯に給付金', TARGETS).decision, 'out');
+  assert.equal(L.prefilterRegion('令和８年度在宅医療現場における防犯機器等導入支援事業 東京都', TARGETS).decision, 'out');
+  assert.equal(L.prefilterRegion('広島県で使えるプレミアム商品券', TARGETS).decision, 'in');
+  assert.equal(L.prefilterRegion('山口県周南市のキャッシュレス還元', TARGETS).decision, 'in');
+  assert.equal(L.prefilterRegion('ドコモ、dポイント20%還元', TARGETS).decision, 'unknown');
+  assert.equal(L.prefilterRegion('東京都の企業が全国で使えるクーポンを配布', TARGETS).decision, 'in', '全国向けは残す');
+  assert.equal(L.prefilterRegion('東京都のクーポン', L.parseTargetAreas('')).decision, 'in', '設定が空なら絞り込まない');
+});
+
+test('地域: AI 抽出結果との照合（山口県は東部の市町と県全体だけ）', () => {
+  assert.equal(L.matchArea('nationwide', [], TARGETS).decision, 'in');
+  assert.equal(L.matchArea('online', [], TARGETS).decision, 'in');
+  assert.equal(L.matchArea('regional', [{ prefecture: '広島県', municipality: '福山市' }], TARGETS).decision, 'in');
+  assert.equal(L.matchArea('regional', [{ prefecture: '山口県', municipality: null }], TARGETS).decision, 'in', '県全体のキャンペーン');
+  assert.equal(L.matchArea('regional', [{ prefecture: '山口県', municipality: '岩国市' }], TARGETS).decision, 'in');
+  assert.equal(L.matchArea('regional', [{ prefecture: '山口県', municipality: '下関市' }], TARGETS).decision, 'out', '山口県西部は対象外');
+  assert.equal(L.matchArea('regional', [{ prefecture: '東京都', municipality: null }], TARGETS).decision, 'out');
+  assert.equal(L.matchArea('regional', [{ prefecture: '東京都', municipality: null }, { prefecture: '広島県', municipality: null }], TARGETS).decision, 'in');
+  assert.equal(L.matchArea('unknown', [], TARGETS).decision, 'unknown');
+  assert.equal(L.matchArea('regional', [{ prefecture: '東京', municipality: null }], TARGETS).decision, 'out', '略称も解釈');
+});
+
+test('地域: AI の地域の根拠が本文にないときは「不明」扱い', () => {
+  const src = 'Aペイは東京都内の対象店舗で1,000円を還元する。';
+  const base = { is_savings_offer: true, campaign_name: 'x', rewards: [{ kind: 'cash', amount_yen: 1000, evidence: '対象店舗で1,000円を還元する' }] };
+  const ok = L.validateExtraction(Object.assign({}, base, { area_scope: 'regional', areas: [{ prefecture: '東京都', municipality: null }], area_evidence: '東京都内の対象店舗' }), { sourceText: src });
+  assert.equal(ok.data.area_scope, 'regional');
+  const bad = L.validateExtraction(Object.assign({}, base, { area_scope: 'regional', areas: [{ prefecture: '広島県', municipality: null }], area_evidence: '広島県内の対象店舗' }), { sourceText: src });
+  assert.equal(bad.data.area_scope, 'unknown');
+  assert.ok(bad.issues.some((i) => /対象地域の根拠/.test(i)));
+  const junk = L.validateExtraction(Object.assign({}, base, { area_scope: 'regional', areas: [{ prefecture: 'ニューヨーク', municipality: null }] }), { sourceText: src });
+  assert.equal(junk.data.areas.length, 0);
+});
+
+test('地域: 対象地域内の地域限定キャンペーンは利用可能性を下げない', () => {
+  const d = { is_savings_offer: true, campaign_name: 'x', rewards: [{ kind: 'cash', amount_yen: 1000 }], spend_type: 'none', steps: [], audience: 'regional', key_conditions: [], confidence: 'high' };
+  const c = { settings: L.DEFAULT_SETTINGS, today: '2026-11-30', publishedDate: '2026-11-30', officialStatus: 'verified' };
+  assert.equal(L.evaluate(d, c).breakdown.availability, 7);
+  assert.equal(L.evaluate(d, Object.assign({ areaDecision: 'in' }, c)).breakdown.availability, 15);
 });

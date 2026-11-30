@@ -27,7 +27,7 @@ function collectModules(entry) {
   return mods;
 }
 
-const ALL_LIBS = ['util', 'url', 'html', 'feed', 'robots', 'dedup', 'classify', 'xtext', 'settings', 'validate', 'scoring', 'post', 'approval', 'sheets', 'cost', 'http', 'openai_parse', 'gemini'];
+const ALL_LIBS = ['util', 'url', 'html', 'feed', 'robots', 'dedup', 'classify', 'xtext', 'settings', 'validate', 'scoring', 'post', 'approval', 'sheets', 'cost', 'http', 'openai_parse', 'gemini', 'region'];
 
 function bundleLib(libs) {
   const list = libs || ALL_LIBS;

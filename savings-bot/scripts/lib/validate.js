@@ -8,6 +8,7 @@
 
 const { normalizeForMatch, isValidYmd, isNum } = require('./util');
 const { isHttpUrl, canonicalizeUrl } = require('./url');
+const { normalizePref } = require('./region');
 
 const GENRE_ENUM = ['credit_cashless', 'bank_securities', 'points', 'retail_food', 'ecommerce', 'telecom', 'utilities', 'travel', 'subscription', 'free_trial', 'subsidy', 'other'];
 const REWARD_KINDS = ['cash', 'discount', 'points', 'cashback', 'free_item', 'lottery', 'coupon', 'other'];
@@ -189,6 +190,20 @@ function validateExtraction(ai, ctx) {
     const allowed = new Set((ctx.allowedUrls || []).concat([ctx.articleUrl || '']).map(canonicalizeUrl).filter(Boolean));
     if (allowed.has(canonicalizeUrl(ai.official_url))) d.official_url = ai.official_url.trim();
     else issues.push('公式URLが本文のリンクに存在しない（AIの推測URLを破棄）');
+  }
+
+  // 対象地域
+  const AREA_SCOPES = ['nationwide', 'regional', 'online', 'unknown'];
+  d.area_scope = enumOr(ai.area_scope, AREA_SCOPES, 'unknown');
+  d.areas = Array.isArray(ai.areas) ? ai.areas.filter((a) => a && typeof a.prefecture === 'string' && normalizePref(a.prefecture))
+    .slice(0, 20).map((a) => ({ prefecture: normalizePref(a.prefecture), municipality: str(a.municipality, 20) })) : [];
+  if (d.area_scope === 'regional') {
+    const ev = ai.area_evidence;
+    const names = d.areas.map((a) => (a.municipality || a.prefecture.replace(/[都府県]$/, '')));
+    if (d.areas.length === 0 || typeof ev !== 'string' || !quoteInSource(ev, normSource) || !names.some((n) => ev.normalize('NFKC').includes(n))) {
+      issues.push('対象地域の根拠が本文で確認できない');
+      d.area_scope = 'unknown';
+    }
   }
 
   const critical = d.rewards.length === 0 || !d.campaign_name;

@@ -44,6 +44,7 @@ const SETTING_DESCRIPTIONS = {
   post_disclaimer: '投稿に入れる注意書き（空欄で付けない）',
   dup_post_window_days: '同一キャンペーンの再投稿を防ぐ日数',
   max_retries: 'エラー時の再評価回数の上限',
+  target_areas: '対象地域（| 区切り）。「全国」/ 都道府県名（県全体）/ 都道府県名+市町村名（その市町だけ）。空欄で絞り込まない',
   max_age_days: '情報源で指定がない場合の、取り込む記事の最大経過日数',
   backlog_days: '未評価のままこの日数を過ぎた行は自動で却下（優先度が低く AI 評価されなかったもの）',
   user_agent: 'HTTP 取得時の User-Agent（robots.txt 判定にも使用）',

@@ -40,6 +40,8 @@ const DEFAULT_SETTINGS = {
   // 承認・運用
   dup_post_window_days: 30,
   max_retries: 3,
+  // 対象地域（「|」区切り。空欄なら絞り込まない）。山口県は東部の市町だけ＋県全体のキャンペーン
+  target_areas: '全国|広島県|山口県岩国市|山口県和木町|山口県柳井市|山口県周防大島町|山口県上関町|山口県田布施町|山口県平生町|山口県光市|山口県下松市|山口県周南市',
   max_age_days: 21,
   backlog_days: 7,
   user_agent: 'SavingsInfoBot/0.1 (+n8n; respects robots.txt)',

@@ -60,8 +60,10 @@ function jgrants(base) {
   return JSON.stringify({
     metadata: { resultset: { count: 2 } },
     result: [
-      { id: 'a0WTEST000001', name: 'S-1', title: '省エネ家電買替補助金', target_area_search: '東京都', subsidy_max_limit: 50000,
+      { id: 'a0WTEST000001', name: 'S-1', title: '省エネ家電買替補助金', target_area_search: '広島県', subsidy_max_limit: 50000,
         acceptance_start_datetime: daysFromNow(-3, base).toISOString(), acceptance_end_datetime: daysFromNow(30, base).toISOString(), target_number_of_employees: '従業員数の制約なし' },
+      { id: 'a0WTEST000003', name: 'S-3', title: '都内中小企業向け設備補助金', target_area_search: '東京都', subsidy_max_limit: 100000,
+        acceptance_start_datetime: daysFromNow(-3, base).toISOString(), acceptance_end_datetime: daysFromNow(30, base).toISOString() },
       { id: 'a0WTEST000002', name: 'S-2', title: '終了済み補助金', target_area_search: '全国', subsidy_max_limit: 100000,
         acceptance_start_datetime: daysFromNow(-60, base).toISOString(), acceptance_end_datetime: daysFromNow(-1, base).toISOString() },
     ],

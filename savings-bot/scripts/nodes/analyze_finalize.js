@@ -63,7 +63,14 @@ function run(ctx, L, options) {
       } else official = { status: 'unverified', detail: [`公式ページ未取得: ${p.official_robots_reason || ''}`] };
     } else official.detail = ['公式URLが本文から特定できない'];
 
-    const ev = L.evaluate(d, { settings, today, publishedDate: item.published_at ? String(item.published_at).slice(0, 10) : '', officialStatus: official.status });
+    const targets = L.parseTargetAreas(settings.target_areas);
+    let area = L.matchArea(d.area_scope, d.areas, targets);
+    if (area.decision === 'unknown') {
+      // AI で判断できない場合はタイトル等から推定
+      const pre = L.prefilterRegion(`${item.title} ${d.audience_note || ''} ${d.summary || ''}`, targets);
+      if (pre.decision === 'out') area = { decision: 'out', label: pre.prefectures.join('・') + '（推定）' };
+    }
+    const ev = L.evaluate(d, { settings, today, areaDecision: area.decision, publishedDate: item.published_at ? String(item.published_at).slice(0, 10) : '', officialStatus: official.status });
     const campaignKey = L.campaignKeyFor(d.provider, d.campaign_name, d.end_date);
     const postUrl = p.official_url || item.link;
     const post = ev.evaluable ? L.buildPost({ data: d, evaluation: ev, url: postUrl, settings }) : null;
@@ -79,6 +86,8 @@ function run(ctx, L, options) {
     let status = reviewReasons.length ? S.REVIEW : S.PENDING;
     let rejectReason = '';
     if (d.end_date && d.end_date < today) status = S.EXPIRED;
+    if (status !== S.EXPIRED && area.decision === 'out') { status = S.REJECTED; rejectReason = `自動: 対象地域外（${area.label}）`; }
+    if (area.decision === 'unknown' && targets.enabled && status === S.PENDING) reviewReasons.push('対象地域を確認');
     const dupOf = campaignKey && activeCampaigns.get(campaignKey);
     if (status !== S.EXPIRED && dupOf && dupOf !== item.item_id) { status = S.REJECTED; rejectReason = `重複キャンペーン: ${dupOf}`; }
     if (campaignKey && !dupOf && [S.PENDING, S.REVIEW].includes(status)) activeCampaigns.set(campaignKey, item.item_id);
@@ -97,7 +106,7 @@ function run(ctx, L, options) {
       yen_per_hour: ev.evaluable ? ev.yen_per_hour : '',
       start_date: d.start_date || '',
       end_date: d.end_date || item.end_date || '',
-      audience: d.audience_note || L.AUDIENCE_LABEL[d.audience] || '',
+      audience: [d.audience_note || L.AUDIENCE_LABEL[d.audience] || '', area.label && area.decision !== 'unknown' ? `地域:${area.label}` : ''].filter(Boolean).join(' / '),
       key_conditions: (d.key_conditions || []).join(' / '),
       risks: (d.risks || []).join(' / '),
       flags: (ev.flags || []).join(' / '),

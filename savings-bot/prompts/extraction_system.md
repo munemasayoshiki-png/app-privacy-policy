@@ -34,6 +34,14 @@
 11. summary は 100 文字以内の中立的な要約。post_hook は 30 文字以内の一言説明で、
     誇張・煽り表現（絶対、必ず、今すぐ、最強、神、激アツ、知らないと損 等）を使わず、
     本文にない数値を含めない。
-12. confidence は抽出の確度。本文が断片的・条件が曖昧なら low。
+12. 対象地域：
+    - 全国で利用できる → area_scope=nationwide、areas=[]
+    - ネット・アプリ上だけで完結し地域を問わない → area_scope=online、areas=[]
+    - 特定の都道府県・市区町村の人や店舗だけ → area_scope=regional、areas に
+      {"prefecture": "広島県", "municipality": "広島市"}（県全体なら municipality は null）を列挙
+    - 本文から判断できない → area_scope=unknown
+    - 地域の根拠となる一節を area_evidence に引用する（全国・不明なら null でよい）。
+      会社の所在地は対象地域ではない（本社が東京でも全国向けなら nationwide）。
+13. confidence は抽出の確度。本文が断片的・条件が曖昧なら low。
 
 出力は指定された JSON スキーマに厳密に従ってください。

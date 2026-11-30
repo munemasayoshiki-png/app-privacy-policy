@@ -68,6 +68,8 @@ test('Workflow A: 取得・フィルタ・重複排除・エラー記録、再�
   assert.ok(titles.includes('Bモバイル、乗り換えで5,000ポイントプレゼント'));
   assert.ok(titles.includes('省エネ家電買替補助金'));
   assert.ok(!titles.includes('終了済み補助金'), '受付終了済みは除外');
+  assert.ok(!titles.includes('都内中小企業向け設備補助金'), '対象地域外（東京都）は除外');
+  assert.match(sheets.read('run_log')[0].summary, /対象地域外で除外/);
   assert.ok(!titles.some((t) => /新型スマートフォン/.test(t)), 'キーワード対象外は除外');
   assert.ok(!titles.some((t) => /ウェビナー/.test(t)), '除外キーワード');
   assert.ok(!titles.some((t) => /古いポイント/.test(t)), '古い記事は除外');
@@ -209,4 +211,23 @@ test('Workflow E: エラー内容を errors シートに記録する', async () 
   assert.equal(e.length, 1);
   assert.match(e[0].message, /quota/);
   assert.equal(e[0].stage, 'Read Items');
+});
+
+test('Workflow B: AI が対象地域を「東京都のみ」と判定したら自動で却下、広島県なら承認待ち', async () => {
+  for (const [pref, expected] of [['東京都', '却下'], ['広島県', '承認待ち']]) {
+    const sheets = freshSheets();
+    const ai = Object.assign(F.aiGood(), { area_scope: 'regional', areas: [{ prefecture: pref, municipality: null }], area_evidence: `${pref}内の対象店舗に限る` });
+    const base = makeHttp({ ai });
+    const http = async (url, item, node, body) => {
+      if (url.startsWith('https://media.example.com/news/')) return F.httpOk(F.articleHtml().replace('</article>', `<p>${pref}内の対象店舗に限る。</p></article>`));
+      return base(url, item, node, body);
+    };
+    http.state = base.state;
+    await runWorkflow(WF_A, { sheets, http, spreadsheetId: 'test' });
+    await runWorkflow(WF_B, { sheets, http, spreadsheetId: 'test' });
+    const a = sheets.read('items').find((i) => /Aペイ/.test(i.title));
+    assert.equal(a.status, expected, `${pref}: ${a.reject_reason} ${a.review_note}`);
+    if (expected === '却下') assert.match(a.reject_reason, /対象地域外（東京都）/);
+    else assert.match(a.audience, /地域:広島県/);
+  }
 });
