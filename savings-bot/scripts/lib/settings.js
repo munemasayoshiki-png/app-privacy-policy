@@ -6,7 +6,7 @@ const { toNum, toBool } = require('./util');
 const DEFAULT_SETTINGS = {
   // AI
   ai_provider: 'gemini', // gemini（無料枠）/ openai。n8n 版は常に openai
-  gemini_model: 'gemini-2.5-flash-lite',
+  gemini_model: 'gemini-flash-lite-latest', // 「-latest」は Google が自動で最新版に切り替える別名
   gemini_price_input_per_1m_usd: 0, // 無料枠なら 0。有料枠に切り替えたら公式価格に更新
   gemini_price_output_per_1m_usd: 0,
   ai_daily_max_items: 20, // 1日に AI 評価する最大件数（Gemini 無料枠の回数制限対策）

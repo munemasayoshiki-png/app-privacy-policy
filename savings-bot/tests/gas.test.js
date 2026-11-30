@@ -106,7 +106,7 @@ test('GAS: 情報収集 → AI分析(Gemini) → 承認管理、再実行で重�
   const cost = rowsOf(gas, 'cost_log');
   assert.equal(cost.length, http.state.aiCalls);
   assert.ok(cost.every((c) => Number(c.cost_jpy) === 0), 'Gemini 無料枠は 0 円');
-  assert.ok(cost.every((c) => c.model === 'gemini-2.5-flash-lite'));
+  assert.ok(cost.every((c) => /^gemini-/.test(c.model)));
 
   // 人間が承認 → C
   const sh = gas.sheets.items;
@@ -227,8 +227,8 @@ function geminiScenario(behave) {
 }
 
 test('GAS: モデル名が使えない(404)ときは別のモデルに自動で切り替えて記憶する', () => {
-  const { gas, calls } = geminiScenario((model) => (model === 'gemini-2.5-flash-lite' || model === 'gemini-flash-lite-latest'
-    ? { code: 404, body: { error: { code: 404, message: `models/${model} is not found for API version v1beta`, status: 'NOT_FOUND' } } } : null));
+  const { gas, calls } = geminiScenario((model) => (model === 'gemini-flash-lite-latest'
+    ? { code: 404, body: { error: { code: 404, message: `This model models/${model} is no longer available to new users. Please update your code to use a newer model.`, status: 'NOT_FOUND' } } } : null));
   gas.call('runCollect');
   gas.call('runAnalyze');
   const a = rowsOf(gas, 'items').find((i) => /Aペイ/.test(i.title));
@@ -276,4 +276,5 @@ test('GAS: 診断は正常時に成功と検証結果を表示', () => {
   const d = gas.call('diagnose');
   assert.match(d, /AI呼び出し: 成功/);
   assert.match(d, /抽出結果の検証: OK/);
+  assert.match(d, /AIの抽出内容: キャンペーン名=還元キャンペーン \/ 還元率=10 \/ 上限=500/);
 });

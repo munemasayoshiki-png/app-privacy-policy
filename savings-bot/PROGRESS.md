@@ -80,6 +80,10 @@ npm run validate
 
 ## 変更履歴
 
+- 2026-11-30: 利用者の実環境（Apps Script + Gemini）で初回実行。`gemini-2.5-flash-lite` が「新規ユーザーには提供終了」（HTTP 404）で
+  10 件がエラー → モデルの自動切り替えで `gemini-flash-lite-latest` での呼び出し成功を **実環境で確認**。既定モデルを変更。
+  エラー文の「OpenAI APIエラー」表記を「AI APIエラー」に修正。診断の試験文にキャンペーン名を追加し、抽出内容を表示。
+
 - 2026-11-30: **無料版（Apps Script + Gemini）を追加**。`apps-script/Code.gs`、`scripts/lib/gemini.js`（スキーマ・応答変換）、
   `scripts/gas/main.js`（GAS ランタイム）、`tests/gas.test.js`（GAS サービスのモックで E2E）。
   Gemini 無料枠向けに 1 日の件数上限・呼び出し間隔・429 時の繰り越しを追加。Shift_JIS 対応。

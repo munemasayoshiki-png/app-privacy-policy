@@ -235,7 +235,7 @@ function decodeBody_(res, headers) {
 
 // ---------------- AI ----------------
 // Gemini で試すモデルの順番（モデル名の変更・提供終了に自動で追従する）
-var GEMINI_FALLBACK_MODELS = ['gemini-flash-lite-latest', 'gemini-2.5-flash-lite', 'gemini-flash-latest', 'gemini-2.5-flash', 'gemini-2.0-flash-lite', 'gemini-2.0-flash'];
+var GEMINI_FALLBACK_MODELS = ['gemini-flash-lite-latest', 'gemini-flash-latest', 'gemini-2.5-flash-lite', 'gemini-2.5-flash'];
 
 function geminiModels_(settings) {
   var props = PropertiesService.getScriptProperties();
@@ -340,7 +340,7 @@ function diagnose() {
   if (key) {
     var req = L.buildExtractionRequest({
       item: { title: '診断テスト', link: 'https://example.com/test', source_name: '診断', source_trust: 'media', genre: 'other' },
-      sourceText: 'テスト社は、12月31日まで、決済額の10%をテストポイントで還元するキャンペーンを実施する。付与上限は500ポイント。',
+      sourceText: 'テスト社は「テスト還元祭」を12月31日まで実施する。期間中、決済額の10%をテストポイントで還元する。付与上限は500ポイント。',
       links: [], settings: settings, today: L.jstDate(new Date()),
     });
     var r = callAi_(req, settings, provider);
@@ -350,7 +350,10 @@ function diagnose() {
       lines.push('AI呼び出し: ' + (parsed.ok ? '成功' : '失敗 → ' + parsed.error));
       if (parsed.ok) {
         var v = L.validateExtraction(parsed.data, { sourceText: req.messages[1].content, allowedUrls: [], articleUrl: 'https://example.com/test' });
-        lines.push('抽出結果の検証: ' + (v.critical ? '必須項目なし' : 'OK') + (v.issues.length ? '（' + v.issues.slice(0, 2).join(' / ') + '）' : ''));
+        lines.push('抽出結果の検証: ' + (v.critical ? 'NG' : 'OK') + (v.issues.length ? '（' + v.issues.slice(0, 2).join(' / ') + '）' : ''));
+        var rw = (parsed.data.rewards || [])[0] || {};
+        lines.push('AIの抽出内容: キャンペーン名=' + parsed.data.campaign_name + ' / 還元率=' + rw.rate_percent + ' / 上限=' + rw.cap_yen +
+          ' / 引用=「' + String(rw.evidence || '').slice(0, 80) + '」');
       }
       lines.push('使用モデル: ' + (props.getProperty('GEMINI_MODEL_OK') || '-') + ' / 形式指定: ' + (props.getProperty('GEMINI_NO_SCHEMA') === '1' ? 'オフ' : 'オン'));
     }

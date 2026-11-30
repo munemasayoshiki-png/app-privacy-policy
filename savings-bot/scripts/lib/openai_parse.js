@@ -12,7 +12,7 @@ function parseChatResponse(resp) {
   if (resp.error) {
     const e = resp.error;
     const msg = typeof e === 'string' ? e : (e.message || JSON.stringify(e).slice(0, 300));
-    return { ok: false, error: `OpenAI APIエラー: ${msg}`, usage: null };
+    return { ok: false, error: `AI APIエラー: ${msg}`, usage: null };
   }
   const usage = resp.usage || null;
   const choice = Array.isArray(resp.choices) ? resp.choices[0] : null;
