@@ -9,7 +9,7 @@ const DEFAULT_SETTINGS = {
   gemini_model: 'gemini-flash-lite-latest', // 「-latest」は Google が自動で最新版に切り替える別名
   gemini_price_input_per_1m_usd: 0, // 無料枠なら 0。有料枠に切り替えたら公式価格に更新
   gemini_price_output_per_1m_usd: 0,
-  ai_daily_max_items: 20, // 1日に AI 評価する最大件数（Gemini 無料枠の回数制限対策）
+  ai_daily_max_items: 150, // 1日に AI 評価する最大件数（無料枠の上限に当たった分は次回へ繰り越す）
   ai_call_interval_ms: 4500, // AI 呼び出しの間隔（無料枠の 1 分あたり回数制限対策）
   openai_model: 'gpt-5-mini',
   openai_max_completion_tokens: 6000,

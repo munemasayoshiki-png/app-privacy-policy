@@ -23,6 +23,7 @@ function onOpen() {
     .addItem('状態を確認', 'menuStatus')
     .addItem('診断（うまく動かないとき）', 'menuDiagnose')
     .addItem('エラーの行を再評価する', 'menuRetryErrors')
+    .addItem('おすすめ設定を適用（無料枠向け）', 'menuApplyFreeTierSettings')
     .addSeparator()
     .addItem('（任意）OpenAI APIキーを設定', 'menuSetOpenAiKey')
     .addToUi();
@@ -48,9 +49,9 @@ function menuSetOpenAiKey() { promptKey_('OPENAI_API_KEY', 'OpenAI APIキー', '
 function menuStartAutomation() {
   removeTriggers_();
   ScriptApp.newTrigger('runCollect').timeBased().everyHours(2).create();
-  ScriptApp.newTrigger('runAnalyze').timeBased().everyHours(3).create();
+  ScriptApp.newTrigger('runAnalyze').timeBased().everyHours(1).create();
   ScriptApp.newTrigger('runApproval').timeBased().atHour(7).nearMinute(10).everyDays(1).inTimezone('Asia/Tokyo').create();
-  SpreadsheetApp.getUi().alert('自動実行を開始しました。\n・情報収集: 2時間ごと\n・AI分析: 3時間ごと\n・承認管理: 毎日7時ごろ\n\nX への投稿は自動では行いません。');
+  SpreadsheetApp.getUi().alert('自動実行を開始しました。\n・情報収集: 2時間ごと\n・AI分析: 1時間ごと\n・承認管理: 毎日7時ごろ\n\nX への投稿は自動では行いません。');
 }
 function menuStopAutomation() { var n = removeTriggers_(); SpreadsheetApp.getUi().alert('自動実行を停止しました（' + n + '件のトリガーを削除）。'); }
 function removeTriggers_() {
@@ -372,11 +373,53 @@ function diagnose() {
   var cost = L.fromRows(readSheet_('cost_log'));
   var allowance = L.budgetAllowance(cost, L.jstMonth(new Date()), settings, L.jstDate(new Date()), provider);
   lines.push('今日のAI評価: ' + allowance.calls_today + '件 / 上限 ' + settings.ai_daily_max_items + '件 → 今回評価できる件数: ' + allowance.max_items);
+  var limits = L.fromRows(readSheet_('errors')).filter(function (e) { return e.stage === 'ai_limit' && String(e.timestamp).slice(0, 10) === L.jstDate(new Date()); });
+  if (limits.length) lines.push('今日の繰り越し: ' + limits.length + '回（' + String(limits[limits.length - 1].message).slice(0, 60) + '）');
+  var triggers = ScriptApp.getProjectTriggers().filter(function (t) { return HANDLERS.indexOf(t.getHandlerFunction()) >= 0; }).length;
+  lines.push('自動実行: ' + (triggers ? 'オン' : 'オフ（メニュー「自動実行を開始」）'));
   return lines.join('\n');
 }
 
 function menuDiagnose() {
   SpreadsheetApp.getUi().alert('診断結果（この文章をそのままコピーして相談できます）\n\n' + diagnose());
+}
+
+// 無料枠向けのおすすめ値（費用 0 円のため件数を増やし、収集量を減らして評価が追いつくようにする）
+var FREE_TIER_SETTINGS = { ai_daily_max_items: 150, max_items_per_run: 15, backlog_days: 4 };
+var FREE_TIER_SOURCE_MAX = { prtimes_all: 5, ktai_watch: 6, travel_watch: 4, impress_watch: 4, itmedia_mobile: 6, itmedia_business: 3, kakaku_mag: 3, jgrants: 3 };
+
+function applyFreeTierSettings() {
+  var changes = [];
+  var settingsRows = readSheet_('settings');
+  var upd = [];
+  Object.keys(FREE_TIER_SETTINGS).forEach(function (k) {
+    var row = settingsRows.filter(function (r) { return String(r.key) === k; })[0];
+    if (row && String(row.value) !== String(FREE_TIER_SETTINGS[k])) {
+      upd.push({ key: k, value: FREE_TIER_SETTINGS[k] });
+      changes.push(k + ': ' + row.value + ' → ' + FREE_TIER_SETTINGS[k]);
+    }
+  });
+  updateRows_('settings', 'key', upd);
+  var srcUpd = [];
+  readSheet_('sources').forEach(function (r) {
+    var v = FREE_TIER_SOURCE_MAX[r.source_id];
+    if (v !== undefined && Number(r.max_items) > v) { srcUpd.push({ source_id: r.source_id, max_items: v }); changes.push(r.source_id + ' の取得上限: ' + r.max_items + ' → ' + v); }
+  });
+  updateRows_('sources', 'source_id', srcUpd);
+  // 自動実行中なら、AI 分析を 1 時間ごとにし直す
+  if (ScriptApp.getProjectTriggers().some(function (t) { return HANDLERS.indexOf(t.getHandlerFunction()) >= 0; })) {
+    removeTriggers_();
+    ScriptApp.newTrigger('runCollect').timeBased().everyHours(2).create();
+    ScriptApp.newTrigger('runAnalyze').timeBased().everyHours(1).create();
+    ScriptApp.newTrigger('runApproval').timeBased().atHour(7).nearMinute(10).everyDays(1).inTimezone('Asia/Tokyo').create();
+    changes.push('AI分析の自動実行: 1時間ごと');
+  }
+  return changes;
+}
+
+function menuApplyFreeTierSettings() {
+  var c = applyFreeTierSettings();
+  SpreadsheetApp.getUi().alert(c.length ? 'おすすめ設定を適用しました。\n' + c.join('\n') : 'すでにおすすめ設定です。');
 }
 
 /** エラーになった行を「未評価」に戻し、すぐ再評価できるようにする */

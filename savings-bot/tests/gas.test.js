@@ -278,3 +278,21 @@ test('GAS: 診断は正常時に成功と検証結果を表示', () => {
   assert.match(d, /抽出結果の検証: OK/);
   assert.match(d, /AIの抽出内容: キャンペーン名=還元キャンペーン \/ 還元率=10 \/ 上限=500/);
 });
+
+test('GAS: おすすめ設定（無料枠向け）を適用し、二度目は変更なし', () => {
+  const { gas } = setup();
+  const st = gas.sheets.settings;
+  st.data.find((r) => r[0] === 'ai_daily_max_items')[1] = 20;
+  st.data.find((r) => r[0] === 'max_items_per_run')[1] = 10;
+  const src = gas.sheets.sources;
+  const h = src.data[0];
+  src.data.push(h.map((c) => ({ source_id: 'prtimes_all', max_items: 15, enabled: 'TRUE' }[c] || '')));
+  gas.call('menuStartAutomation');
+  const c = gas.call('applyFreeTierSettings');
+  assert.ok(c.some((x) => /ai_daily_max_items: 20 → 150/.test(x)));
+  assert.ok(c.some((x) => /prtimes_all の取得上限: 15 → 5/.test(x)));
+  assert.equal(st.data.find((r) => r[0] === 'max_items_per_run')[1], 15);
+  assert.equal(gas.triggers.find((t) => t.spec.fn === 'runAnalyze').spec.everyHours, 1);
+  assert.equal(gas.triggers.length, 3);
+  assert.deepEqual(Array.from(gas.call('applyFreeTierSettings')), ['AI分析の自動実行: 1時間ごと']);
+});
